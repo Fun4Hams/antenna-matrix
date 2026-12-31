@@ -16,6 +16,13 @@ static std::vector<std::string> words(const std::string& s) {
   return out;
 }
 
+// Names have _ for spaces.
+static std::string oneWord(std::string name) {
+  for (char& c : name)
+    if (c == ' ') c = '_';
+  return name;
+}
+
 // A number of one or two digits, else -1.
 static int number(const std::string& s) {
   if (s.empty() || s.size() > 2 || s.find_first_not_of("0123456789") != std::string::npos) return -1;
@@ -66,7 +73,8 @@ std::string Genius::port(int port) const {
   // be wrong. So the position is left out.
   std::string where = c_.known() ? " rxant=" + a + " txant=" + a : "";
   return "port " + std::to_string(port) + " auto=0 source=MANUAL band=0" + where +
-         " tx=" + (c_.transmitting(port) ? "1" : "0") + " inhibit=" + (c_.inhibit(port) ? "1" : "0");
+         " tx=" + (c_.transmitting(port) ? "1" : "0") + " inhibit=" + (c_.inhibit(port) ? "1" : "0") +
+         " name=" + oneWord(s_.radio[port - 1]);
 }
 
 std::string Genius::changes() {
@@ -121,10 +129,7 @@ std::string Genius::answer(const std::string& line, uint32_t now) {
   if (is(0, "antenna") && is(1, "list")) {
     std::string out;
     for (int i = 0; i < c_.antennas(); i++) {
-      std::string name = s_.antenna[i];
-      for (char& c : name)
-        if (c == ' ') c = '_';
-      out += r + "0|antenna " + std::to_string(i + 1) + " name=" + name + " tx=FFFF rx=FFFF inband=0000\n";
+      out += r + "0|antenna " + std::to_string(i + 1) + " name=" + oneWord(s_.antenna[i]) + " tx=FFFF rx=FFFF inband=0000\n";
     }
     return out + r + "0|\n";
   }

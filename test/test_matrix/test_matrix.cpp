@@ -252,13 +252,13 @@ void speaks_antenna_genius() {
   Genius g(r.c, r.s, "24:0A:C4:9A:3A:DC");
   auto ask = [&](const std::string& l) { return g.receive(l.data(), l.size(), r.now); };
   auto same = [](const char* want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want, got.c_str()); };
-  same("R1|0|port 3 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1\n", ask("C1|port get 3\r"));
+  same("R1|0|port 3 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1 name=Radio_3\n", ask("C1|port get 3\r"));
   same("R2|0|\n", ask("C2|sub port all\r"));
   g.changes();
   same("", ask("C3|port set 3 rxa"));  // In two parts.
   same("R3|0|\n", ask("nt=2 txant=2\r"));
   r.run(200);
-  same("S0|port 3 auto=0 source=MANUAL band=0 rxant=2 txant=2 tx=0 inhibit=0\n", g.changes());
+  same("S0|port 3 auto=0 source=MANUAL band=0 rxant=2 txant=2 tx=0 inhibit=0 name=Radio_3\n", g.changes());
   same("", g.changes());
   same("R4|40|antenna in use on another port\n", ask("C4|port set 1 rxant=2 txant=2\r"));
   same("R5|20|no such port or antenna\n", ask("C5|port get 5\r"));
@@ -342,10 +342,10 @@ void before_the_relays_answer() {
   TEST_ASSERT_EQUAL_STRING("R1|42|the relay board does not answer\n", ask("C1|port get 1\r").c_str());
   TEST_ASSERT_EQUAL_STRING("R2|42|the relay board does not answer\n", ask("C2|port set 1 rxant=1\r").c_str());
   ask("C3|sub port 1\r");
-  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 tx=0 inhibit=1\n", g.changes().c_str());
+  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 tx=0 inhibit=1 name=Radio_1\n", g.changes().c_str());
   board.dead = false;
   for (int t = 1; t < 5000; t++) c.tick(t);
-  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1\n", g.changes().c_str());
+  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1 name=Radio_1\n", g.changes().c_str());
 }
 
 void wifi_and_setup_network() {

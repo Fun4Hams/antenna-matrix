@@ -19,11 +19,11 @@ with these commands. Radios are ports 1 to 8, antenna 0 is none.
 ```
 > C1|port set 2 rxant=3 txant=3
 < R1|0|
-< S0|port 2 auto=0 source=MANUAL band=0 rxant=3 txant=3 tx=0 inhibit=0
+< S0|port 2 auto=0 source=MANUAL band=0 rxant=3 txant=3 tx=0 inhibit=0 name=FTX-1
 ```
 
 `rxant` and `txant` are where the relays are, `tx` is the PTT input, `inhibit`
-is 1 while the radio must not transmit. Error codes: 10 unknown command, 20
+is 1 while the radio must not transmit, `name` is our addition. Error codes: 10 unknown command, 20
 wrong value, 30 unknown subscription, as in the original, and of our own: 40
 antenna in use, 41 the radio transmits, 42 the relay module does not answer.
 While the relay modules are silent, `port get` answers with 42 too. In status
