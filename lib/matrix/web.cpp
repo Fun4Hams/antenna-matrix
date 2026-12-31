@@ -9,7 +9,7 @@
 
 namespace matrix {
 
-constexpr size_t LARGEST = 4096;
+constexpr size_t LARGEST = 8192;  // Behind a proxy, cookies of its other pages come along.
 
 static std::string reply(const char* status, const std::string& body, const char* type = "text/plain",
                          const char* more = "") {
@@ -57,6 +57,17 @@ static std::string header(const std::string& head, const std::string& name) {
     return from < to ? head.substr(from, to - from) : "";
   }
   return "";
+}
+
+// The request comes from the page of another web site. Behind a proxy, `Host` may
+// be the name inside. No web site can set the other two headers by itself.
+static bool foreign(const std::string& head) {
+  std::string origin = header(head, "origin");
+  if (origin.empty() || header(head, "sec-fetch-site") == "same-origin") return false;
+  size_t name = origin.find("://");
+  if (name == std::string::npos) return true;
+  origin = origin.substr(name + 3);
+  return origin != header(head, "host") && origin != header(head, "x-forwarded-host");
 }
 
 static std::string base64(const std::string& s) {
@@ -181,8 +192,7 @@ std::string Web::answer(const std::string& got, uint32_t now) {
   }
   if (method != "POST") return reply("405 Method Not Allowed", "not allowed");
   // Another web site, open in the same browser, must not switch antennas.
-  std::string origin = header(head, "origin");
-  if (!origin.empty() && origin != "http://" + header(head, "host")) return reply("403 Forbidden", "other origin");
+  if (foreign(head)) return reply("403 Forbidden", "other origin, behind a proxy see the guide");
   if (path == "/settings") return change(body);
   if (path == "/set") {
     std::string port, antenna;

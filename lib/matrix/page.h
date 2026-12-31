@@ -74,9 +74,11 @@ fieldset p{color:var(--soft);font-size:.9rem;margin:.4rem 0}fieldset p.tx{color:
 <script>
 const $=id=>document.getElementById(id),el=(t,p={})=>Object.assign(document.createElement(t),p);
 let now,note='',until=0;
+// Behind a proxy the page may be at a sub path, with or without a / at the end.
+const at=path=>location.pathname.replace(/\/?$/,path);
 const say=(t,s=4)=>{note=t;until=Date.now()+s*1000;show()};
 async function post(path,data){
-  try{const r=await fetch(path,{method:'POST',body:new URLSearchParams(data)});
+  try{const r=await fetch(at(path),{method:'POST',body:new URLSearchParams(data)});
     say(r.ok?(path=='/set'?'':data.restart?'Restarting. Go to your Wi-Fi and open http://antenna-matrix.local':'Saved'):await r.text(),data.restart&&r.ok?60:4)}catch{say('No connection')}
   load()}
 // The eye of a password field.
@@ -121,9 +123,9 @@ function show(){
     now.antennas.forEach((ant,a)=>{const b=tr.children[a+1].children[0],on=now.ports[r+1]==a+1;
       b.setAttribute('aria-pressed',on);b.setAttribute('aria-label',name+' on '+ant);
       b.textContent=on?'●':now.moving[r]?'…':'';b.disabled=!now.online})})}
-async function load(){try{const r=await fetch('/status');now=r.ok?await r.json():null}catch{now=null}show()}
+async function load(){try{const r=await fetch(at('/status'));now=r.ok?await r.json():null}catch{now=null}show()}
 async function settings(){
-  await load();if(!now)return;const s=await(await fetch('/settings')).json();
+  await load();if(!now)return;const s=await(await fetch(at('/settings'))).json();
   now.radios.forEach((n,i)=>{const d=$('radios'),l=el('label',{textContent:'Radio '+(i+1)});
     l.append(el('input',{name:'radio'+(i+1),value:n,maxLength:24}));d.append(l);
     for(const[k,t]of[['receivers','receiver only'],['ptt_open','PTT input inverted']]){

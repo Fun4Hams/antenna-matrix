@@ -505,7 +505,12 @@ void web_api() {
   has("409", post("/set", "port=1&antenna=3"));
   has("400", post("/set", "port=1"));
   has("403", post("/set", "port=1&antenna=1", "Origin: http://evil.example\r\n"));
+  has("403", post("/set", "port=1&antenna=1", "Origin: null\r\nSec-Fetch-Site: cross-site\r\n"));
   has("202", post("/set", "port=1&antenna=1", "Origin: http://sw\r\n"));
+  // Behind a proxy.
+  has("202", post("/set", "port=1&antenna=1", "Origin: https://sw\r\n"));
+  has("202", post("/set", "port=1&antenna=1", "Origin: https://ham.example\r\nX-Forwarded-Host: ham.example\r\n"));
+  has("202", post("/set", "port=1&antenna=1", "Origin: https://ham.example\r\nSec-Fetch-Site: same-origin\r\n"));
   has("relay 33 is needed", post("/settings", "antenna_count=6"));
   IS(0, saved);
   has("MQTT broker", post("/settings", "mqtt=192.168.1.10"));

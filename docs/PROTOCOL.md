@@ -101,6 +101,24 @@ curl -d "port=2&antenna=3" http://antenna-matrix.local/set
 
 With a password, both need it: `curl -u admin:<password> …`.
 
+### Behind a reverse proxy
+
+The page also works at a sub path. The proxy has to take the path away and to
+pass on the name that the browser uses. For nginx:
+
+```nginx
+location = /antenna { return 301 /antenna/; }
+location /antenna/ {
+    proxy_pass http://192.168.1.60/;       # with / at the end
+    proxy_set_header Host $http_host;
+}
+```
+
+Other proxies can send the name as `X-Forwarded-Host`. Without either,
+switching is refused with "other origin", at least with plain http: this keeps
+other web sites from switching your antennas. If the page can be reached from the internet, put a
+login and https in front of it.
+
 ## ShackHub
 
 Add a **4O3A Antenna Genius** in **Devices** with the address
