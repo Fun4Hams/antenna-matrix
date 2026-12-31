@@ -28,6 +28,23 @@ not answer. These codes are our own.
 Automatic selection by band and the search for devices in the network are not
 there. Let ShackHub choose the antenna for the band.
 
+## MQTT
+
+Enter the broker under **Settings → MQTT**. The topic `antenna-matrix` can be
+changed there.
+
+| Topic | |
+|---|---|
+| `antenna-matrix/<port>/set` | send the number of an antenna, 0 for none; stored (retained) messages are ignored |
+| `antenna-matrix/<port>/state` | where the port is, as the relays report it |
+| `antenna-matrix/<port>/ptt` | 1 while the radio transmits |
+| `antenna-matrix/<port>/inhibit` | 1 while the radio must not transmit |
+| `antenna-matrix/relays` | 1 while the relay modules answer |
+| `antenna-matrix/online` | 1, or 0 when the controller is gone |
+| `antenna-matrix/error` | why something was not switched, such as `port 1: antenna in use on another port` |
+
+All but `set` and `error` are retained. The MQTT connection is not encrypted.
+
 ## HTTP
 
 - `GET /status`: `{"online": true, "ports": {"1": 0, "2": 3, …}, "ptt": […], …}`
@@ -54,7 +71,20 @@ antenna_ports:             # no switching under power, no PTT while switching
 The ports are `a` to `h`. The panel control **Antenna switch** shows radios
 against antennas.
 
-With an older version, use the device type **Antenna switch** over HTTP:
+With an older version, use the device type **Antenna switch**, over MQTT:
+
+```yaml
+endpoints:
+  matrix:
+    kind: antenna_switch
+    url: "mqtt://192.168.1.10:1883"
+    antennas: [Beam, Dipole, Vertical, Loop]
+    ports: [sdr, ftx1, "", ""]
+    set: "antenna-matrix/{port}/set"
+    state: "antenna-matrix/{port}/state"
+```
+
+Or over HTTP:
 
 ```yaml
 endpoints:

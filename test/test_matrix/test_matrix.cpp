@@ -7,6 +7,7 @@
 #include "../../sim/board.h"
 #include "controller.h"
 #include "genius.h"
+#include "mqtt.h"
 #include "web.h"
 
 using namespace matrix;
@@ -266,6 +267,55 @@ void speaks_antenna_genius() {
   same("R9|0|\n", ask("C9|band list\r"));
 }
 
+void speaks_mqtt() {
+  Rig r;
+  Mqtt m(r.c, "shack/ant");
+  auto said = [&] {
+    std::string all;
+    for (const Message& x : m.changes()) all += x.topic.substr(10) + "=" + x.payload + (x.retain ? " " : "! ");
+    return all;
+  };
+  auto same = [](const char* want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want, got.c_str()); };
+  same("shack/ant/+/set", m.commands());
+  const char* all = "online=1 relays=1 1/state=0 1/ptt=0 1/inhibit=1 2/state=0 2/ptt=0 2/inhibit=1 "
+                    "3/state=0 3/ptt=0 3/inhibit=1 4/state=0 4/ptt=0 4/inhibit=1 ";
+  same(all, said());
+  same("", said());
+  m.connected();
+  same(all, said());
+  m.receive("shack/ant/2/set", "3", false, r.now);
+  r.run(200);
+  same("2/state=3 2/inhibit=0 ", said());
+  // Refused: the reason, and the position again.
+  m.receive("shack/ant/1/set", "3", false, r.now);
+  same("error=port 1: antenna in use on another port! 1/state=0 ", said());
+  m.receive("shack/ant/9/set", "1", false, r.now);
+  m.receive("shack/ant/1/set", "", false, r.now);
+  m.receive("shack/ant/1/set", "12", false, r.now);
+  r.run(200);
+  same("error=port 9: no such port or antenna! error=port 1: no such port or antenna! "
+       "error=port 1: no such port or antenna! 1/state=0 ", said());
+  // A stored command, and topics that are none of its own.
+  m.receive("shack/ant/1/set", "1", true, r.now);
+  m.receive("shack/ant/1/state", "1", false, r.now);
+  m.receive("other/ant/1/set", "1", false, r.now);
+  r.run(200);
+  same("", said());
+  r.ptt[1] = true;
+  r.run(2);
+  same("2/ptt=1 ", said());
+}
+
+void before_the_relays_answer() {
+  Board board;
+  board.dead = true;
+  ModbusRelays modbus(board, board.modules);
+  Controller c(modbus, L);
+  Mqtt m(c, "x");
+  c.tick(0);
+  for (const Message& x : m.changes()) TEST_ASSERT_TRUE(x.topic.find("state") == std::string::npos);
+}
+
 void web_api() {
   Rig r;
   int saved = 0;
@@ -289,12 +339,16 @@ void web_api() {
   has("202", post("/set", "port=1&antenna=1", "Origin: http://sw\r\n"));
   has("relay 33 is needed", post("/settings", "antenna_count=6"));
   IS(0, saved);
-  has("200", post("/settings", "radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
+  has("MQTT broker", post("/settings", "mqtt=192.168.1.10"));
+  has("MQTT topic", post("/settings", "mqtt_topic=a/%23"));
+  IS(0, saved);
+  has("200", post("/settings", "mqtt=mqtt://x:1883&mqtt_password=auchgeheim&radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
   IS(1, saved);
   has("401", ask("GET /status HTTP/1.1\r\n\r\n"));
   has("\"FT\\\"X+\"", ask("GET /status HTTP/1.1\r\nAuthorization: Basic YWRtaW46YWJj\r\n\r\n"));
   std::string s = ask("GET /settings HTTP/1.1\r\nauthorization: Basic YWRtaW46YWJj\r\n\r\n");
   has("\"receivers\":8", s);
+  has("\"mqtt\":\"mqtt://x:1883\"", s);
   TEST_ASSERT_TRUE(s.find("geheim") == std::string::npos);
 }
 
@@ -315,6 +369,8 @@ int main() {
   RUN_TEST(never_wrong_4x4);
   RUN_TEST(never_wrong_4x6);
   RUN_TEST(speaks_antenna_genius);
+  RUN_TEST(speaks_mqtt);
+  RUN_TEST(before_the_relays_answer);
   RUN_TEST(web_api);
   return UNITY_END();
 }

@@ -101,7 +101,8 @@ std::string Web::status() const {
 
 std::string Web::settings() const {
   const Wiring& w = s_.wiring;
-  return "{\"port_count\":" + std::to_string(w.ports) + ",\"antenna_count\":" + std::to_string(w.antennas) +
+  return "{\"mqtt\":" + quoted(s_.mqtt) + ",\"mqtt_user\":" + quoted(s_.mqttUser) +
+         ",\"mqtt_topic\":" + quoted(s_.mqttTopic) + ",\"port_count\":" + std::to_string(w.ports) + ",\"antenna_count\":" + std::to_string(w.antennas) +
          ",\"modules\":" + quoted(w.modules) + ",\"first\":" + quoted(w.first) +
          ",\"receivers\":" + std::to_string(s_.receivers) + ",\"ptt_open\":" + std::to_string(s_.pttOpen) +
          ",\"ssid\":" + quoted(s_.ssid) + ",\"password_set\":" + (s_.password.empty() ? "false" : "true") + "}";
@@ -118,6 +119,17 @@ std::string Web::change(const std::string& form) {
   std::vector<Module> modules;
   std::string wrong = understand(w, layout, modules);
   if (!wrong.empty()) return reply("400 Bad Request", wrong);
+  std::string broker = s_.mqtt, topic = s_.mqttTopic;
+  if (field(form, "mqtt", v)) broker = v;
+  if (field(form, "mqtt_topic", v)) topic = v;
+  if (!broker.empty() && (broker.compare(0, 7, "mqtt://") || broker.size() < 8 || broker.size() > 100))
+    return reply("400 Bad Request", "MQTT broker: an address such as mqtt://192.168.1.10:1883");
+  if (topic.empty() || topic.size() > 60 || topic.back() == '/' || topic.find_first_of("+#") != std::string::npos)
+    return reply("400 Bad Request", "MQTT topic: a name such as shack/antenna, without + and # and no / at the end");
+  s_.mqtt = broker;
+  s_.mqttTopic = topic;
+  if (field(form, "mqtt_user", v) && v.size() <= 63) s_.mqttUser = v;
+  if (field(form, "mqtt_password", v) && !v.empty() && v.size() <= 63) s_.mqttPassword = v;
   s_.wiring = w;
   auto name = [&](const std::string& key, std::string& to) {
     if (field(form, key, v) && !v.empty() && v.size() <= 24) to = v;

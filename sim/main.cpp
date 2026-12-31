@@ -2,6 +2,8 @@
 // The controller on a computer, with a simulated relay board, to try it with
 // ShackHub: `g++ -std=c++17 -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o sim/matrix-sim`,
 // then `sim/matrix-sim [genius port] [web port] [radios] [antennas] [modules]`.
+// With `-DWITH_MQTT -lmosquitto` also over MQTT: MQTT_HOST=localhost, topic
+// `antenna-matrix`.
 // On stdin: `ptt 1 on`, `ptt 1 off`, `board off`, `board on`.
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -18,7 +20,11 @@
 
 #include "board.h"
 #include "genius.h"
+#include "mqtt.h"
 #include "web.h"
+#ifdef WITH_MQTT
+#include <mosquitto.h>
+#endif
 
 using namespace matrix;
 
@@ -70,6 +76,32 @@ int main(int argc, char** argv) {
   ModbusRelays relays(board, board.modules);
   Controller controller(relays, layout);
   Web web(controller, settings, [](bool) { puts("settings saved"); });
+#ifdef WITH_MQTT
+  Mqtt mqtt(controller, settings.mqttTopic);
+  struct Context {
+    Mqtt& mqtt;
+    decltype(now)& clock;
+    bool up = false;
+  } context{mqtt, now};
+  mosquitto_lib_init();
+  mosquitto* mq = mosquitto_new(nullptr, true, &context);
+  mosquitto_will_set(mq, mqtt.will().c_str(), 1, "0", 1, true);
+  mosquitto_connect_callback_set(mq, [](mosquitto* mq, void* p, int rc) {
+    Context& c = *static_cast<Context*>(p);
+    if (rc) return;
+    mosquitto_subscribe(mq, nullptr, c.mqtt.commands().c_str(), 1);
+    c.mqtt.connected();
+    c.up = true;
+  });
+  mosquitto_disconnect_callback_set(mq, [](mosquitto*, void* p, int) { static_cast<Context*>(p)->up = false; });
+  mosquitto_message_callback_set(mq, [](mosquitto*, void* p, const mosquitto_message* m) {
+    Context& c = *static_cast<Context*>(p);
+    c.mqtt.receive(m->topic, std::string((const char*)m->payload, m->payloadlen), m->retain, c.clock());
+  });
+  const char* host = getenv("MQTT_HOST");
+  const char* port = getenv("MQTT_PORT");
+  if (host && mosquitto_connect(mq, host, port ? atoi(port) : 1883, 15)) puts("cannot connect to the MQTT broker");
+#endif
   std::map<int, std::unique_ptr<Genius>> radios;
   std::map<int, std::string> pages;
   bool ptt[MOST_PORTS] = {}, input = true;
@@ -77,6 +109,12 @@ int main(int argc, char** argv) {
   for (;;) {
     for (int i = 0; i < controller.ports(); i++) controller.ptt(i + 1, ptt[i], now());
     controller.tick(now());
+#ifdef WITH_MQTT
+    if (host && mosquitto_loop(mq, 0, 1) == MOSQ_ERR_CONN_LOST) mosquitto_reconnect(mq);
+    if (context.up)
+      for (const Message& m : mqtt.changes())
+        mosquitto_publish(mq, nullptr, m.topic.c_str(), m.payload.size(), m.payload.data(), 1, m.retain);
+#endif
     int fd = accept(genius, nullptr, nullptr);
     if (fd >= 0) {
       radios[fd] = std::make_unique<Genius>(controller, settings);

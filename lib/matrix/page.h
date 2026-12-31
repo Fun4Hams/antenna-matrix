@@ -36,6 +36,12 @@ form button{font:inherit;padding:.5rem 1rem}
 <label>Wi-Fi password (empty: unchanged)<input name="wifi_password" type="password" maxlength="63" autocomplete="off"></label>
 <label>New password for this page, user "admin" (empty: unchanged)<input name="password" type="password" maxlength="63" autocomplete="new-password"></label>
 <p>A new Wi-Fi is used after a restart.</p></fieldset>
+<fieldset><legend>MQTT</legend>
+<label>Broker (empty: no MQTT)<input name="mqtt" maxlength="100" placeholder="mqtt://192.168.1.10:1883"></label>
+<label>User<input name="mqtt_user" maxlength="63" autocomplete="off"></label>
+<label>Password (empty: unchanged)<input name="mqtt_password" type="password" maxlength="63" autocomplete="off"></label>
+<label>Topic<input name="mqtt_topic" maxlength="60"></label>
+<p>Used after a restart.</p></fieldset>
 <button>Save</button> <button name="restart" value="1">Save and restart</button></form></details>
 <script>
 const $=id=>document.getElementById(id),el=(t,p={})=>Object.assign(document.createElement(t),p);
@@ -71,7 +77,7 @@ async function settings(){
       c.firstChild.dataset.k=k;c.firstChild.dataset.i=i;d.append(c)}});
   now.antennas.forEach((n,i)=>{const l=el('label',{textContent:'Antenna '+(i+1)});
     l.append(el('input',{name:'antenna'+(i+1),value:n,maxLength:24}));$('antennas').append(l)});
-  for(const k of['ssid','port_count','antenna_count','modules','first'])$('form').elements[k].value=s[k]}
+  for(const k of['ssid','mqtt','mqtt_user','mqtt_topic','port_count','antenna_count','modules','first'])$('form').elements[k].value=s[k]}
 $('form').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target,e.submitter));
   for(const k of['receivers','ptt_open'])d[k]=[...document.querySelectorAll('[data-k='+k+']')].reduce((m,c)=>m|c.checked<<c.dataset.i,0);
   post('/settings',d)};

@@ -32,6 +32,9 @@ struct Settings {
   uint8_t pttOpen = 0;    // PTT inputs that are active without current.
   std::string ssid, wifiPassword;
   std::string password;  // Of the web page, user "admin". Empty: none.
+  std::string mqtt;      // mqtt://host:1883, empty: none.
+  std::string mqttUser, mqttPassword;
+  std::string mqttTopic = "antenna-matrix";
 
   Settings() {
     for (int i = 0; i < MOST_PORTS; i++) radio[i] = "Radio " + std::to_string(i + 1);

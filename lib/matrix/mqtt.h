@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the controller says and understands over MQTT. The connection itself is
+// made elsewhere. Below the topic of the settings:
+//   <port>/set       takes the number of an antenna, 0 = none
+//   <port>/state     where the port is, from the relay board (retained)
+//   <port>/ptt       1 while that radio transmits (retained)
+//   <port>/inhibit   1 while it must not transmit (retained)
+//   relays           1 while the relay board answers (retained)
+//   online           1, and 0 when the controller is gone (retained, last will)
+//   error            why something was not switched
+#pragma once
+#include <map>
+#include <string>
+#include <vector>
+
+#include "controller.h"
+
+namespace matrix {
+
+struct Message {
+  std::string topic, payload;
+  bool retain;
+};
+
+class Mqtt {
+ public:
+  Mqtt(Controller& c, std::string topic) : c_(c), base_(std::move(topic) + "/") {}
+  // What to subscribe to, and the topic of the last will (payload "0").
+  std::string commands() const { return base_ + "+/set"; }
+  std::string will() const { return base_ + "online"; }
+  // After every connect: everything is said again.
+  void connected() { said_.clear(); }
+  void receive(const std::string& topic, const std::string& payload, bool retained, uint32_t now);
+  // What there is to send since the last call.
+  std::vector<Message> changes();
+
+ private:
+  void say(const std::string& topic, const std::string& payload);
+  Controller& c_;
+  std::string base_;
+  std::map<std::string, std::string> said_;
+  std::vector<Message> out_;
+};
+
+}  // namespace matrix

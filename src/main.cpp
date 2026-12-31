@@ -1,34 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The pins of the Waveshare ESP32-S3-ETH-8DI-8DO and what connects them to
-// lib/matrix, where the switching is done.
+// Connects the pins and the network to lib/matrix, where the switching is done.
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <WiFi.h>
-#include <Wire.h>
+#include <mqtt_client.h>
+
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <vector>
 #ifdef USE_ETHERNET
 #include <ETH.h>
 #include <SPI.h>
 #endif
 
+#include "board.h"
 #include "controller.h"
 #include "genius.h"
+#include "mqtt.h"
 #include "web.h"
 
 using namespace matrix;
 
-constexpr int PTT_PIN[MOST_PORTS] = {4, 5, 6, 7, 8, 9, 10, 11};  // DI1..DI8, one per radio
-constexpr int RS485_TX = 17, RS485_RX = 18, RS485_RTS = 21;
-constexpr int I2C_SDA = 42, I2C_SCL = 41;
-constexpr uint8_t EXPANDER = 0x20;  // TCA9554, DO1..DO8
-constexpr int BOOT_BUTTON = 0;
 constexpr const char* HOST = "antenna-matrix";
 
 struct Rs485 : Line {
   void begin() {
     Serial1.begin(9600, SERIAL_8N1, RS485_RX, RS485_TX);
-    Serial1.setPins(RS485_RX, RS485_TX, -1, RS485_RTS);
-    Serial1.setMode(UART_MODE_RS485_HALF_DUPLEX);
+    // Converters without this pin find the direction by themselves.
+    if (RS485_DE >= 0) {
+      Serial1.setPins(RS485_RX, RS485_TX, -1, RS485_DE);
+      Serial1.setMode(UART_MODE_RS485_HALF_DUPLEX);
+    }
     Serial1.setTimeout(100);
   }
   void send(const uint8_t* data, size_t n) override {
@@ -64,6 +68,10 @@ void save() {
   flash.putString("ssid", settings.ssid.c_str());
   flash.putString("wifi", settings.wifiPassword.c_str());
   flash.putString("password", settings.password.c_str());
+  flash.putString("mqtt", settings.mqtt.c_str());
+  flash.putString("mqtt_user", settings.mqttUser.c_str());
+  flash.putString("mqtt_pass", settings.mqttPassword.c_str());
+  flash.putString("mqtt_topic", settings.mqttTopic.c_str());
   flash.end();
 }
 
@@ -84,24 +92,17 @@ void load() {
   text("ssid", settings.ssid);
   text("wifi", settings.wifiPassword);
   text("password", settings.password);
+  text("mqtt", settings.mqtt);
+  text("mqtt_user", settings.mqttUser);
+  text("mqtt_pass", settings.mqttPassword);
+  text("mqtt_topic", settings.mqttTopic);
   flash.end();
 }
 
-// DO1..DO8 conduct while a radio must not transmit.
+// High while a radio must not transmit.
 void inhibitOutputs() {
-  static int last = -1;
-  uint8_t out = 0xFF;  // An output conducts when its bit is 0.
   for (int i = 0; i < controller->ports(); i++)
-    if (controller->inhibit(i + 1)) out &= ~(1 << i);
-  if (out == last) return;
-  Wire.beginTransmission(EXPANDER);
-  Wire.write(1);
-  Wire.write(out);
-  bool ok = Wire.endTransmission() == 0;
-  Wire.beginTransmission(EXPANDER);  // All pins are outputs.
-  Wire.write(3);
-  Wire.write(0);
-  if (Wire.endTransmission() == 0 && ok) last = out;
+    if (INHIBIT_PIN[i] >= 0) digitalWrite(INHIBIT_PIN[i], controller->inhibit(i + 1));
 }
 
 NetworkServer geniusServer(GENIUS_PORT);
@@ -172,9 +173,73 @@ void serveWeb() {
   }
 }
 
+// The MQTT client runs in a task of its own. What it receives waits here for
+// the loop, so that only the loop switches.
+struct Received {
+  std::string topic, payload;
+  bool retained;
+};
+std::unique_ptr<Mqtt> mqtt;
+std::string mqttWill, mqttCommands;
+esp_mqtt_client_handle_t mqttClient = nullptr;
+std::mutex mqttLock;
+std::vector<Received> mqttReceived;
+std::atomic<bool> mqttUp{false}, mqttNew{false};
+
+void mqttEvent(void*, esp_event_base_t, int32_t id, void* data) {
+  auto* e = static_cast<esp_mqtt_event_handle_t>(data);
+  if (id == MQTT_EVENT_CONNECTED) {
+    esp_mqtt_client_subscribe_single(mqttClient, mqttCommands.c_str(), 1);
+    mqttNew = mqttUp = true;
+  } else if (id == MQTT_EVENT_DISCONNECTED) {
+    mqttUp = false;
+  } else if (id == MQTT_EVENT_DATA && e->topic_len && e->data_len == e->total_data_len) {
+    std::lock_guard<std::mutex> hold(mqttLock);
+    if (mqttReceived.size() < 32)
+      mqttReceived.push_back({std::string(e->topic, e->topic_len), std::string(e->data, e->data_len), bool(e->retain)});
+  }
+}
+
+void startMqtt() {
+  if (settings.mqtt.empty()) return;
+  mqtt = std::make_unique<Mqtt>(*controller, settings.mqttTopic);
+  mqttWill = mqtt->will();
+  mqttCommands = mqtt->commands();
+  esp_mqtt_client_config_t c = {};
+  c.broker.address.uri = settings.mqtt.c_str();
+  if (!settings.mqttUser.empty()) c.credentials.username = settings.mqttUser.c_str();
+  if (!settings.mqttPassword.empty()) c.credentials.authentication.password = settings.mqttPassword.c_str();
+  c.session.last_will.topic = mqttWill.c_str();
+  c.session.last_will.msg = "0";
+  c.session.last_will.retain = true;
+  c.session.keepalive = 15;
+  mqttClient = esp_mqtt_client_init(&c);
+  if (!mqttClient) {
+    mqtt.reset();
+    return;
+  }
+  esp_mqtt_client_register_event(mqttClient, MQTT_EVENT_ANY, mqttEvent, nullptr);
+  esp_mqtt_client_start(mqttClient);
+}
+
+void serveMqtt() {
+  if (!mqtt) return;
+  std::vector<Received> got;
+  {
+    std::lock_guard<std::mutex> hold(mqttLock);
+    got.swap(mqttReceived);
+  }
+  for (const Received& r : got) mqtt->receive(r.topic, r.payload, r.retained, millis());
+  if (!mqttUp) return;
+  if (mqttNew.exchange(false)) mqtt->connected();
+  // Into the outbox of the client, the loop doesn't wait for the network.
+  for (const Message& m : mqtt->changes())
+    esp_mqtt_client_enqueue(mqttClient, m.topic.c_str(), m.payload.data(), m.payload.size(), 1, m.retain, true);
+}
+
 void startNetwork() {
 #ifdef USE_ETHERNET
-  ETH.begin(ETH_PHY_W5500, 1, 16, 12, 39, SPI2_HOST, 15, 14, 13);
+  ETH.begin(ETH_PHY_W5500, 1, ETH_CS, ETH_INT, ETH_RST, SPI2_HOST, ETH_SCK, ETH_MISO, ETH_MOSI);
   ETH.setHostname(HOST);
 #else
   WiFi.setHostname(HOST);
@@ -212,8 +277,12 @@ void setup() {
   Serial.begin(115200);
   load();
   for (int pin : PTT_PIN) pinMode(pin, INPUT_PULLUP);
+  for (int pin : INHIBIT_PIN) {
+    if (pin < 0) continue;
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, HIGH);  // Until the relays are known.
+  }
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
-  Wire.begin(I2C_SDA, I2C_SCL);
   line.begin();
   Layout layout(1, 1);
   std::vector<Module> modules;
@@ -231,18 +300,20 @@ void setup() {
   controller->receivers(settings.receivers);
   inhibitOutputs();
   startNetwork();
+  startMqtt();
   enableLoopWDT();  // A hang ends in a restart, which leaves the relays alone.
 }
 
 void loop() {
   uint32_t now = millis();
-  // An input is low while current flows.
+  // An optocoupler pulls the input low while current flows.
   for (int i = 0; i < controller->ports(); i++)
     controller->ptt(i + 1, (digitalRead(PTT_PIN[i]) == LOW) != bool(settings.pttOpen >> i & 1), now);
   controller->tick(now);
   inhibitOutputs();
   serveGenius();
   serveWeb();
+  serveMqtt();
   bootButton();
   // Leaves the relays as they are.
   if (restartAt && int32_t(now - restartAt) > 0) ESP.restart();

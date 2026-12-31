@@ -1,12 +1,12 @@
 # Antenna matrix
 
 An antenna switch for several radios and several antennas, built from
-off-the-shelf parts: small remote coax switches, a Modbus relay module and an
-ESP32. Every radio can go to every antenna, but an antenna never to two radios.
+off-the-shelf parts: small remote coax switches, a Modbus relay module and any
+ESP32 or ESP32-S3 devkit with an RS485 converter. Every radio can go to every antenna, but an antenna never to two radios.
 
 It speaks the network protocol of the 4O3A Antenna Genius as far as it fits, so
-[ShackHub](https://github.com/Fun4Hams/ShackHub) can control it, and it has a
-web page of its own.
+[ShackHub](https://github.com/Fun4Hams/ShackHub) can control it. It also speaks
+MQTT and has a web page of its own.
 
 ![The web page: radios against antennas](docs/images/web-page.png)
 
@@ -16,7 +16,7 @@ web page of its own.
 
 - **[Wiring](docs/WIRING.md):** parts, relay numbers, the two protections that
   belong in hardware, and what to measure before you connect a radio.
-- **[Protocol](docs/PROTOCOL.md):** Antenna Genius commands, HTTP, ShackHub.
+- **[Protocol](docs/PROTOCOL.md):** Antenna Genius commands, MQTT, HTTP, ShackHub.
 
 ## What it does
 
@@ -34,12 +34,15 @@ web page of its own.
 ## Install
 
 You need [PlatformIO](https://platformio.org). The firmware is an Arduino
-project for the Waveshare ESP32-S3-ETH-8DI-8DO, with or without PoE.
+project and fits into 4 MB of flash.
 
 ```sh
-pio run -e wifi -t upload        # Wi-Fi
-pio run -e ethernet -t upload    # or Ethernet
+pio run -e esp32 -t upload       # ESP32 devkit (WROOM)
+pio run -e esp32s3 -t upload     # ESP32-S3 devkit
 ```
+
+`esp32-ethernet` and `esp32s3-ethernet` use a W5500 Ethernet module instead of
+Wi-Fi.
 
 1. Without a known Wi-Fi the controller opens its own: name and password are
    both `antenna-matrix`. Connect to it and open <http://192.168.4.1>.
@@ -51,8 +54,8 @@ To start over, hold the BOOT button for five seconds while it runs. That
 forgets the Wi-Fi and the password.
 
 The password protects the web page only. As with an Antenna Genius, everyone
-in your network can switch antennas on port 9007, so don't open it to the
-internet.
+in your network can switch antennas on port 9007, and over MQTT everyone your
+broker lets in. Don't open either to the internet.
 
 ## Other sizes and other relays
 
@@ -64,8 +67,8 @@ address 2.
 Modules that offer their relays as Modbus coils from 0, at 9600 baud, work
 without changes. For any other kind, write a class with the two functions of
 `RelayBoard` in [lib/matrix/modbus.h](lib/matrix/modbus.h) and create it in
-`setup()`. The pins of another ESP32 board are at the top of
-[src/main.cpp](src/main.cpp).
+`setup()`. The pins are in [src/board.h](src/board.h): change
+them there for another board or a PCB of your own.
 
 ## Try it without hardware
 
@@ -74,6 +77,8 @@ pio test -e native
 g++ -std=c++17 -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o matrix-sim
 ./matrix-sim                     # http://localhost:8080, port 9007 for ShackHub
 ```
+
+[sim/main.cpp](sim/main.cpp) says how to build it with MQTT.
 
 ## License
 

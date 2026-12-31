@@ -13,4 +13,4 @@ jobs:
       - run: pip install platformio==6.2.0
       - run: pio test -e native
       - run: g++ -std=c++17 -Wall -Wextra -Werror -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o /tmp/matrix-sim
-      - run: pio run -e wifi -e ethernet
+      - run: pio run -e esp32 -e esp32s3 -e esp32-ethernet -e esp32s3-ethernet
