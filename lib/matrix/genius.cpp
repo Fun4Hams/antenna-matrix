@@ -62,7 +62,10 @@ std::string Genius::names() const {
 
 std::string Genius::port(int port) const {
   std::string a = std::to_string(c_.antenna(port));
-  return "port " + std::to_string(port) + " auto=0 source=MANUAL band=0 rxant=" + a + " txant=" + a +
+  // Before the relay board has answered, 0 would say "no antenna", which may
+  // be wrong. So the position is left out.
+  std::string where = c_.known() ? " rxant=" + a + " txant=" + a : "";
+  return "port " + std::to_string(port) + " auto=0 source=MANUAL band=0" + where +
          " tx=" + (c_.transmitting(port) ? "1" : "0") + " inhibit=" + (c_.inhibit(port) ? "1" : "0");
 }
 
@@ -148,6 +151,8 @@ std::string Genius::answer(const std::string& line, uint32_t now) {
   if (is(0, "port") && w.size() >= 3) {
     int p = number(w[2]);
     if (p < 1 || p > c_.ports()) return refuse(Result::Invalid);
+    // Better a real error than an old position.
+    if (w[1] == "get" && w.size() == 3 && !c_.online()) return refuse(Result::Offline);
     if (w[1] == "get" && w.size() == 3) return r + "0|" + port(p) + "\n";
     if (w[1] == "set" && w.size() > 3) {
       int antenna = -1;

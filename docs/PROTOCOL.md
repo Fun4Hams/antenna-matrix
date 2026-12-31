@@ -26,10 +26,12 @@ with these commands. Radios are ports 1 to 8, antenna 0 is none.
 is 1 while the radio must not transmit. Error codes: 10 unknown command, 20
 wrong value, 30 unknown subscription, as in the original, and of our own: 40
 antenna in use, 41 the radio transmits, 42 the relay module does not answer.
+While the relay modules are silent, `port get` answers with 42 too. In status
+messages, `inhibit` is 1 then, and until they have answered once, `rxant` and
+`txant` are left out.
 
 Every second the controller announces itself like the original, by UDP to
-everyone in the network on port 9007, as soon as the relay modules have
-answered once:
+everyone in the network on port 9007:
 
 ```
 AG ip=192.168.1.60 port=9007 v=1.0.0 serial=9A-3A-DC name=Antenna_Matrix ports=4 antennas=4 mode=master uptime=3034

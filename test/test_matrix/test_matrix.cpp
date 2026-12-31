@@ -336,6 +336,16 @@ void before_the_relays_answer() {
   Mqtt m(c, settings);
   c.tick(0);
   for (const Message& x : m.changes()) TEST_ASSERT_TRUE(x.topic.find("state") == std::string::npos);
+  // Antenna Genius programs can connect, and learn the positions later.
+  Genius g(c, settings, "");
+  auto ask = [&](const std::string& l) { return g.receive(l.data(), l.size(), 0); };
+  TEST_ASSERT_EQUAL_STRING("R1|42|the relay board does not answer\n", ask("C1|port get 1\r").c_str());
+  TEST_ASSERT_EQUAL_STRING("R2|42|the relay board does not answer\n", ask("C2|port set 1 rxant=1\r").c_str());
+  ask("C3|sub port 1\r");
+  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 tx=0 inhibit=1\n", g.changes().c_str());
+  board.dead = false;
+  for (int t = 1; t < 5000; t++) c.tick(t);
+  TEST_ASSERT_EQUAL_STRING("S0|port 1 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1\n", g.changes().c_str());
 }
 
 void wifi_and_setup_network() {

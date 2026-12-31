@@ -180,7 +180,7 @@ std::string macAddress() {
 void announceGenius() {
   static NetworkUDP udp;
   static uint32_t last = 0;
-  if (millis() - last < 1000 || !controller->known()) return;
+  if (millis() - last < 1000) return;
   last = millis();
 #ifdef USE_ETHERNET
   if (!ETH.hasIP()) return;
@@ -197,8 +197,7 @@ void announceGenius() {
 
 void serveGenius() {
   announceGenius();
-  // Until the relay board has answered, there is nothing true to say.
-  if (controller->known() && geniusServer.hasClient()) {
+  if (geniusServer.hasClient()) {
     NetworkClient c = geniusServer.accept();
     for (GeniusClient& g : geniusClients) {
       if (g.net.connected()) continue;
