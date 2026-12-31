@@ -7,6 +7,7 @@
 #include "../../sim/board.h"
 #include "controller.h"
 #include "genius.h"
+#include "join.h"
 #include "mqtt.h"
 #include "web.h"
 
@@ -316,6 +317,27 @@ void before_the_relays_answer() {
   for (const Message& x : m.changes()) TEST_ASSERT_TRUE(x.topic.find("state") == std::string::npos);
 }
 
+void wifi_and_setup_network() {
+  using Do = Join::Do;
+  auto count = [](Join& j, bool up, bool guests, uint32_t& now, uint32_t ms, Do what) {
+    int n = 0;
+    for (; ms; ms -= 100, now += 100) n += j.tick(up, guests, now) == what;
+    return n;
+  };
+  uint32_t now = 0xFFFFF000;
+  Join wrong;  // A wrong password: the setup network opens once, tries go on.
+  IS(2, count(wrong, false, false, now, 39900, Do::Try));
+  IS(1, count(wrong, false, false, now, 1000, Do::OpenSetup));
+  IS(0, count(wrong, false, false, now, 60000, Do::OpenSetup));
+  IS(4, count(wrong, false, false, now, 60000, Do::Try));
+  IS(0, count(wrong, false, true, now, 280000, Do::Try));  // Not while somebody types.
+  IS(1, count(wrong, true, false, now, 10000, Do::CloseSetup));
+  Join good;  // Joined once, then the router is away for an hour.
+  IS(0, count(good, true, false, now, 60000, Do::OpenSetup));
+  IS(1, count(good, false, false, now, 16000, Do::Try));
+  IS(0, count(good, false, false, now, 3600000, Do::OpenSetup));
+}
+
 void web_api() {
   Rig r;
   int saved = 0;
@@ -340,9 +362,11 @@ void web_api() {
   has("relay 33 is needed", post("/settings", "antenna_count=6"));
   IS(0, saved);
   has("MQTT broker", post("/settings", "mqtt=192.168.1.10"));
+  has("Wi-Fi password: 8", post("/settings", "wifi_password=kurz"));
+  has("Wi-Fi name", post("/settings", "ssid=" + std::string(33, 'x')));
   has("MQTT topic", post("/settings", "mqtt_topic=a/%23"));
   IS(0, saved);
-  has("200", post("/settings", "inhibit_low=1&mqtt=mqtt://x:1883&mqtt_password=auchgeheim&radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
+  has("200", post("/settings", "inhibit_low=1&mqtt=mqtt://x:1883&mqtt_password=auchgeheim&radio1=FT%22X%2B&receivers=8&wifi_password=ganzgeheim&password=abc"));
   IS(1, saved);
   has("401", ask("GET /status HTTP/1.1\r\n\r\n"));
   has("\"FT\\\"X+\"", ask("GET /status HTTP/1.1\r\nAuthorization: Basic YWRtaW46YWJj\r\n\r\n"));
@@ -372,6 +396,7 @@ int main() {
   RUN_TEST(speaks_antenna_genius);
   RUN_TEST(speaks_mqtt);
   RUN_TEST(before_the_relays_answer);
+  RUN_TEST(wifi_and_setup_network);
   RUN_TEST(web_api);
   return UNITY_END();
 }

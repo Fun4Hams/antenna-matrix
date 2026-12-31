@@ -51,8 +51,15 @@ Ethernet (W5500) instead of Wi-Fi.
    of the radios and antennas. Then **Save and restart**.
 3. Open <http://antenna-matrix.local>.
 
-To start over, hold the BOOT button for five seconds while it runs. That
-forgets the Wi-Fi and the password.
+If the controller can't join your Wi-Fi within 40 seconds after it starts, it
+opens its own network `antenna-matrix` again, and its page says what went
+wrong. The ESP32 only knows 2.4 GHz networks.
+
+To start over, hold the BOOT button for five to fifteen seconds while it runs,
+then let go. That forgets the Wi-Fi and the password.
+
+The serial port (`pio device monitor`, 115200 baud) shows the start, each try
+to join the Wi-Fi with the reason if it fails, and the address.
 
 The password protects the web page only. As with an Antenna Genius, everyone
 in your network can switch antennas on port 9007, and over MQTT everyone your

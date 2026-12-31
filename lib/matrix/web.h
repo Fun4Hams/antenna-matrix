@@ -3,6 +3,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "controller.h"
 #include "settings.h"
@@ -15,6 +16,10 @@ class Web {
   // What to send back for what arrived so far. Empty: the request is not
   // complete yet. Close the connection after the answer.
   std::string answer(const std::string& received, uint32_t now);
+
+  // What went wrong with the Wi-Fi, and the names of those around.
+  std::string network;
+  std::vector<std::string> networks;
 
  private:
   std::string status() const;

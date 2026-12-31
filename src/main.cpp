@@ -21,6 +21,7 @@
 #endif
 #include "controller.h"
 #include "genius.h"
+#include "join.h"
 #include "mqtt.h"
 #include "web.h"
 
@@ -276,20 +277,82 @@ void serveMqtt() {
     esp_mqtt_client_enqueue(mqttClient, m.topic.c_str(), m.payload.data(), m.payload.size(), 1, m.retain, true);
 }
 
+#ifndef USE_ETHERNET
+Join joining;
+std::atomic<int> wifiReason{0};
+
+// Runs in a task of its own.
+void wifiEvent(WiFiEvent_t id, WiFiEventInfo_t info) {
+  if (id == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("In the Wi-Fi: http://%s or http://%s.local\n", IPAddress(info.got_ip.ip_info.ip.addr).toString().c_str(), HOST);
+  } else if (id == ARDUINO_EVENT_WIFI_STA_DISCONNECTED && info.wifi_sta_disconnected.reason != WIFI_REASON_ASSOC_LEAVE) {
+    int reason = info.wifi_sta_disconnected.reason;
+    wifiReason = reason;
+    Serial.printf("Not in the Wi-Fi: %s (%d)\n", WiFi.disconnectReasonName(wifi_err_reason_t(reason)), reason);
+  }
+}
+
+void tryWifi() {
+  Serial.printf("Joining the Wi-Fi '%s'\n", settings.ssid.c_str());
+  WiFi.begin(settings.ssid.c_str(), settings.wifiPassword.c_str());
+}
+
+// A network of its own, to enter the real one.
+void openSetup() {
+  if (!settings.ssid.empty()) {
+    WiFi.disconnect();
+    int reason = wifiReason;
+    web->network = "Could not join '" + settings.ssid + "'";
+    if (reason == WIFI_REASON_NO_AP_FOUND) web->network += ": there is no such network here (only 2.4 GHz works)";
+    else if (reason == WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT || reason == WIFI_REASON_HANDSHAKE_TIMEOUT ||
+             reason == WIFI_REASON_AUTH_FAIL)
+      web->network += ": the password is probably wrong";
+    else if (reason) web->network += std::string(": ") + WiFi.disconnectReasonName(wifi_err_reason_t(reason));
+  }
+  WiFi.mode(WIFI_AP_STA);
+  bool ok = WiFi.softAP(HOST, HOST);
+  Serial.printf("Setup network %s: name and password %s, http://%s\n", ok ? "open" : "failed", HOST,
+                WiFi.softAPIP().toString().c_str());
+  WiFi.scanNetworks(true);
+}
+
+void serveWifi() {
+  int found = WiFi.scanComplete();
+  if (found >= 0) {
+    web->networks.clear();
+    for (int i = 0; i < found && i < 30; i++) web->networks.push_back(WiFi.SSID(i).c_str());
+    WiFi.scanDelete();
+  }
+  if (settings.ssid.empty() || found == WIFI_SCAN_RUNNING) return;
+  switch (joining.tick(WiFi.status() == WL_CONNECTED, WiFi.softAPgetStationNum() > 0, millis())) {
+    case Join::Do::Nothing: break;
+    case Join::Do::Try: tryWifi(); break;
+    case Join::Do::OpenSetup: openSetup(); break;
+    case Join::Do::CloseSetup:
+      Serial.println("Setup network closed");
+      web->network.clear();
+      WiFi.softAPdisconnect(true);
+      break;
+  }
+}
+#endif
+
 void startNetwork() {
 #ifdef USE_ETHERNET
   ETH.begin(ETH_PHY_W5500, 1, ETH_CS, ETH_INT, ETH_RST, SPI2_HOST, ETH_SCK, ETH_MISO, ETH_MOSI);
   ETH.setHostname(HOST);
 #else
   WiFi.setHostname(HOST);
+  WiFi.persistent(false);  // It is in our own settings.
+  WiFi.onEvent(wifiEvent);
+  WiFi.setAutoReconnect(false);  // `serveWifi` does it, whatever the reason was.
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);  // The strongest of several access points.
+  WiFi.setSleep(false);
   if (settings.ssid.empty()) {
-    // First start: a network of its own, to enter the real one.
-    WiFi.softAP(HOST, HOST);
-    Serial.printf("Wi-Fi %s, password %s, http://%s\n", HOST, HOST, WiFi.softAPIP().toString().c_str());
+    openSetup();
   } else {
-    WiFi.setSleep(false);
-    WiFi.setAutoReconnect(true);
-    WiFi.begin(settings.ssid.c_str(), settings.wifiPassword.c_str());
+    WiFi.mode(WIFI_STA);
+    tryWifi();
   }
 #endif
   MDNS.begin(HOST);
@@ -299,21 +362,39 @@ void startNetwork() {
 }
 
 // BOOT held for five seconds forgets the Wi-Fi and the password of the page.
+// Held for 5 to 15 seconds and let go. A pin that stays low is no finger: a
+// serial monitor or a solder bridge can hold it, and must not erase anything.
 void bootButton() {
+  static bool down = false, told = false, released = false;
   static uint32_t since = 0;
-  if (digitalRead(BOOT_BUTTON)) {
-    since = millis();
-  } else if (millis() - since > 5000) {
-    settings.ssid.clear();
-    settings.wifiPassword.clear();
-    settings.password.clear();
-    save();
-    ESP.restart();
+  bool low = !digitalRead(BOOT_BUTTON);
+  if (!low) {
+    uint32_t held = millis() - since;
+    if (down && held > 5000 && held < 15000) {
+      settings.ssid.clear();
+      settings.wifiPassword.clear();
+      settings.password.clear();
+      save();
+      Serial.println("Wi-Fi and password forgotten, restarting");
+      Serial.flush();
+      ESP.restart();
+    }
+    down = told = false;
+    released = true;
+  } else if (released) {
+    if (!down) since = millis();
+    down = true;
+    if (!told && millis() - since > 5000) {
+      told = true;
+      Serial.println("BOOT held: let go now to forget the Wi-Fi and the password");
+    }
   }
 }
 
 void setup() {
   Serial.begin(115200);
+  Serial.printf("\nAntenna matrix, built " __DATE__ " " __TIME__ ", %s revision %d, %u KB heap free\n", ESP.getChipModel(),
+                ESP.getChipRevision(), unsigned(ESP.getFreeHeap() / 1024));
   load();
   for (int pin : PTT_PIN) pinMode(pin, INPUT_PULLUP);
   startInhibit();
@@ -326,6 +407,7 @@ void setup() {
     settings.wiring = Wiring();
     understand(settings.wiring, layout, modules);
   }
+  Serial.printf("%d radios, %d antennas, relay modules %s\n", layout.ports, layout.antennas, settings.wiring.modules.c_str());
   relays = std::make_unique<ModbusRelays>(line, modules);
   controller = std::make_unique<Controller>(*relays, layout);
   web = std::make_unique<Web>(*controller, settings, [](bool restart) {
@@ -334,9 +416,11 @@ void setup() {
   });
   controller->receivers(settings.receivers);
   inhibitOutputs();
+  Serial.println("Starting the network");
   startNetwork();
   startMqtt();
   enableLoopWDT();  // A hang ends in a restart, which leaves the relays alone.
+  Serial.println("Running");
 }
 
 void loop() {
@@ -346,6 +430,9 @@ void loop() {
     controller->ptt(i + 1, (digitalRead(PTT_PIN[i]) == LOW) != bool(settings.pttOpen >> i & 1), now);
   controller->tick(now);
   inhibitOutputs();
+#ifndef USE_ETHERNET
+  serveWifi();
+#endif
   serveGenius();
   serveWeb();
   serveMqtt();

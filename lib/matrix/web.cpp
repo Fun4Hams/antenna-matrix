@@ -101,7 +101,9 @@ std::string Web::status() const {
 
 std::string Web::settings() const {
   const Wiring& w = s_.wiring;
-  return "{\"mqtt\":" + quoted(s_.mqtt) + ",\"mqtt_user\":" + quoted(s_.mqttUser) +
+  std::string around;
+  for (const std::string& n : networks) around += (around.empty() ? "" : ",") + quoted(n);
+  return "{\"network\":" + quoted(network) + ",\"networks\":[" + around + "],\"mqtt\":" + quoted(s_.mqtt) + ",\"mqtt_user\":" + quoted(s_.mqttUser) +
          ",\"mqtt_topic\":" + quoted(s_.mqttTopic) + ",\"port_count\":" + std::to_string(w.ports) + ",\"antenna_count\":" + std::to_string(w.antennas) +
          ",\"modules\":" + quoted(w.modules) + ",\"first\":" + quoted(w.first) +
          ",\"receivers\":" + std::to_string(s_.receivers) + ",\"ptt_open\":" + std::to_string(s_.pttOpen) +
@@ -127,6 +129,12 @@ std::string Web::change(const std::string& form) {
     return reply("400 Bad Request", "MQTT broker: an address such as mqtt://192.168.1.10:1883");
   if (topic.empty() || topic.size() > 60 || topic.back() == '/' || topic.find_first_of("+#") != std::string::npos)
     return reply("400 Bad Request", "MQTT topic: a name such as shack/antenna, without + and # and no / at the end");
+  std::string ssid = s_.ssid, wifiPassword = s_.wifiPassword;
+  if (field(form, "ssid", v)) ssid = v;
+  if (field(form, "wifi_password", v) && !v.empty()) wifiPassword = v;
+  if (ssid.size() > 32) return reply("400 Bad Request", "Wi-Fi name: 32 characters at most");
+  if (!wifiPassword.empty() && (wifiPassword.size() < 8 || wifiPassword.size() > 64))
+    return reply("400 Bad Request", "Wi-Fi password: 8 to 64 characters");
   s_.mqtt = broker;
   s_.mqttTopic = topic;
   if (field(form, "mqtt_user", v) && v.size() <= 63) s_.mqttUser = v;
@@ -141,8 +149,8 @@ std::string Web::change(const std::string& form) {
   if (field(form, "inhibit_low", v)) s_.inhibitLow = v == "1";
   if (field(form, "ptt_open", v)) s_.pttOpen = atoi(v.c_str()) & 0xFF;
   // Passwords are never shown, an empty field leaves them as they are.
-  if (field(form, "ssid", v) && v.size() <= 32) s_.ssid = v;
-  if (field(form, "wifi_password", v) && !v.empty() && v.size() <= 63) s_.wifiPassword = v;
+  s_.ssid = ssid;
+  s_.wifiPassword = wifiPassword;
   if (field(form, "password", v) && !v.empty() && v.size() <= 63) s_.password = v;
   c_.receivers(s_.receivers);
   save_(field(form, "restart", v) && v == "1");
