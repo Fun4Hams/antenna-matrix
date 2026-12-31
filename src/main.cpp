@@ -16,6 +16,9 @@
 #endif
 
 #include "board.h"
+#ifdef INHIBIT_EXPANDER
+#include <Wire.h>
+#endif
 #include "controller.h"
 #include "genius.h"
 #include "mqtt.h"
@@ -65,6 +68,7 @@ void save() {
     flash.putString(("antenna" + std::to_string(i + 1)).c_str(), settings.antenna[i].c_str());
   flash.putUChar("receivers", settings.receivers);
   flash.putUChar("ptt_open", settings.pttOpen);
+  flash.putBool("inhibit_low", settings.inhibitLow);
   flash.putString("ssid", settings.ssid.c_str());
   flash.putString("wifi", settings.wifiPassword.c_str());
   flash.putString("password", settings.password.c_str());
@@ -89,6 +93,7 @@ void load() {
   text("first", w.first);
   settings.receivers = flash.getUChar("receivers", 0);
   settings.pttOpen = flash.getUChar("ptt_open", 0);
+  settings.inhibitLow = flash.getBool("inhibit_low", false);
   text("ssid", settings.ssid);
   text("wifi", settings.wifiPassword);
   text("password", settings.password);
@@ -99,11 +104,45 @@ void load() {
   flash.end();
 }
 
-// High while a radio must not transmit.
+#ifdef INHIBIT_EXPANDER
+void startInhibit() {
+  Wire.begin(EXPANDER_SDA, EXPANDER_SCL);
+  Wire.setTimeOut(10);
+}
+
+// An output is on while a radio must not transmit.
+void inhibitOutputs() {
+  static int last = -1;
+  static uint32_t written = 0;
+  uint8_t out = 0;
+  for (int i = 0; i < 8; i++)
+    if ((i < controller->ports() && controller->inhibit(i + 1)) != settings.inhibitLow) out |= 1 << i;
+  // Again every second, in case the expander lost it.
+  if (out == last && millis() - written < 1000) return;
+  last = out;
+  written = millis();
+  for (auto [reg, value] : {std::pair<uint8_t, uint8_t>{1, out}, {3, 0}}) {  // The levels, then all pins as outputs.
+    Wire.beginTransmission(EXPANDER_ADDRESS);
+    Wire.write(reg);
+    Wire.write(value);
+    Wire.endTransmission();
+  }
+}
+#else
+void startInhibit() {
+  for (int pin : INHIBIT_PIN) {
+    if (pin < 0) continue;
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, !settings.inhibitLow);  // Until the relays are known.
+  }
+}
+
+// High while a radio must not transmit, or low if the settings say so.
 void inhibitOutputs() {
   for (int i = 0; i < controller->ports(); i++)
-    if (INHIBIT_PIN[i] >= 0) digitalWrite(INHIBIT_PIN[i], controller->inhibit(i + 1));
+    if (INHIBIT_PIN[i] >= 0) digitalWrite(INHIBIT_PIN[i], controller->inhibit(i + 1) != settings.inhibitLow);
 }
+#endif
 
 NetworkServer geniusServer(GENIUS_PORT);
 NetworkServer webServer(80);
@@ -277,11 +316,7 @@ void setup() {
   Serial.begin(115200);
   load();
   for (int pin : PTT_PIN) pinMode(pin, INPUT_PULLUP);
-  for (int pin : INHIBIT_PIN) {
-    if (pin < 0) continue;
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, HIGH);  // Until the relays are known.
-  }
+  startInhibit();
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
   line.begin();
   Layout layout(1, 1);

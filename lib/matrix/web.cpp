@@ -105,6 +105,7 @@ std::string Web::settings() const {
          ",\"mqtt_topic\":" + quoted(s_.mqttTopic) + ",\"port_count\":" + std::to_string(w.ports) + ",\"antenna_count\":" + std::to_string(w.antennas) +
          ",\"modules\":" + quoted(w.modules) + ",\"first\":" + quoted(w.first) +
          ",\"receivers\":" + std::to_string(s_.receivers) + ",\"ptt_open\":" + std::to_string(s_.pttOpen) +
+         ",\"inhibit_low\":" + (s_.inhibitLow ? "1" : "0") +
          ",\"ssid\":" + quoted(s_.ssid) + ",\"password_set\":" + (s_.password.empty() ? "false" : "true") + "}";
 }
 
@@ -137,6 +138,7 @@ std::string Web::change(const std::string& form) {
   for (int i = 0; i < c_.ports(); i++) name("radio" + std::to_string(i + 1), s_.radio[i]);
   for (int i = 0; i < c_.antennas(); i++) name("antenna" + std::to_string(i + 1), s_.antenna[i]);
   if (field(form, "receivers", v)) s_.receivers = atoi(v.c_str()) & 0xFF;
+  if (field(form, "inhibit_low", v)) s_.inhibitLow = v == "1";
   if (field(form, "ptt_open", v)) s_.pttOpen = atoi(v.c_str()) & 0xFF;
   // Passwords are never shown, an empty field leaves them as they are.
   if (field(form, "ssid", v) && v.size() <= 32) s_.ssid = v;

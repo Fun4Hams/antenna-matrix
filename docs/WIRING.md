@@ -9,7 +9,7 @@ please check everything against your parts.
 |---|---|---|
 | AT-14 remote coax switch, 1x4 | 8 | one per antenna, one per radio |
 | [Waveshare Modbus RTU Relay 32CH](https://www.waveshare.com/wiki/Modbus_RTU_Relay_32CH) | 1 | address 1, 9600 baud |
-| ESP32 (WROOM) or ESP32-S3 devkit | 1 | any with 4 MB flash or more |
+| ESP32 (WROOM) or ESP32-S3 devkit | 1 | any with 4 MB flash or more. Or a [Waveshare ESP32-S3-ETH-8DI-8DO](#waveshare-esp32-s3-eth-8di-8do), which has the next three parts built in |
 | RS485 converter for 3.3 V | 1 | such as a MAX3485 module; one with 5 V outputs damages the ESP32 |
 | Optocoupler with resistor | 1 per transmitter | for its PTT line |
 | Transistor or optocoupler | 1 per transmitter | only for a TX inhibit |
@@ -55,6 +55,25 @@ of its own. All of them have to be set to 9600 baud.
 
 The pins are in [src/board.h](../src/board.h).
 
+### Waveshare ESP32-S3-ETH-8DI-8DO
+
+[This board](https://www.waveshare.com/wiki/ESP32-S3-POE-ETH-8DI-8DO), with or
+without PoE, already has the RS485 converter, optocouplers for PTT and outputs
+for the TX inhibit. It runs on the 7 to 36 V of the relay module. It needs its
+own build, `waveshare-8di-8do`, because the pins differ from a devkit.
+
+| Terminal | Use |
+|---|---|
+| RS485 A, B | A and B of the relay module; if it doesn't answer, try the 120 Ω jumper |
+| DI1 to DI8 | PTT of radio 1 to 8, wired as the board's wiki shows |
+| DO1 to DO8 | TX inhibit of radio 1 to 8, they switch to ground |
+| Ethernet | leave it empty with the Wi-Fi build |
+
+Sources disagree on whether its outputs are on with a high or a low level. Check
+it before you use them: DO1 has to conduct while radio 1 has no antenna, and to
+let go when it gets one. If it is the other way round, tick **TX inhibit outputs
+inverted**.
+
 ## Relays
 
 | | input 1 | input 2 | input 3 | input 4 |
@@ -95,7 +114,8 @@ Never connect a radio directly to a pin of the ESP32: it takes 3.3 V at most.
   optocoupler, whose transistor pulls the pin to ground. A pull-up is in the
   ESP32. Low means that the radio transmits; if yours is the other way round,
   tick **PTT input inverted**.
-- **TX inhibit outputs:** high (3.3 V) while a radio must not transmit, because
+- **TX inhibit outputs** of a devkit: high (3.3 V, or low if **TX inhibit
+  outputs inverted** is ticked) while a radio must not transmit, because
   it has no antenna or is being switched. A transistor or an optocoupler makes
   a contact of it for the TX inhibit input of the radio or amplifier, if it has
   one. While the ESP32 starts or has no power, there is no inhibit.

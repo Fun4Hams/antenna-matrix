@@ -30,6 +30,7 @@ struct Settings {
   // Bit 0 is port 1.
   uint8_t receivers = 0;  // Ports without a transmitter of their own.
   uint8_t pttOpen = 0;    // PTT inputs that are active without current.
+  bool inhibitLow = false;  // The TX inhibit outputs are low when active.
   std::string ssid, wifiPassword;
   std::string password;  // Of the web page, user "admin". Empty: none.
   std::string mqtt;      // mqtt://host:1883, empty: none.

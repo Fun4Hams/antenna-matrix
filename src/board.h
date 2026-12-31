@@ -3,7 +3,17 @@
 // -1 is "not connected".
 #pragma once
 
-#if CONFIG_IDF_TARGET_ESP32S3
+#if defined(BOARD_WAVESHARE_8DI_8DO)
+// Waveshare ESP32-S3-ETH-8DI-8DO, with or without PoE. DI1 to DI8 are the PTT
+// inputs. The outputs DO1 to DO8 are on an I2C expander (TCA9554); they are
+// the TX inhibits.
+#define INHIBIT_EXPANDER
+constexpr int RS485_TX = 17, RS485_RX = 18, RS485_DE = 21;
+constexpr int PTT_PIN[] = {4, 5, 6, 7, 8, 9, 10, 11};
+constexpr int EXPANDER_SDA = 42, EXPANDER_SCL = 41, EXPANDER_ADDRESS = 0x20;
+constexpr int ETH_CS = 16, ETH_MOSI = 13, ETH_SCK = 15, ETH_MISO = 14, ETH_INT = 12, ETH_RST = 39;
+
+#elif CONFIG_IDF_TARGET_ESP32S3
 // ESP32-S3-DevKitC-1 and the like. Not used: 0, 3, 45, 46 (start mode), 19, 20
 // (USB), 26 to 37 (flash and PSRAM), 43, 44 (serial port), 38 and 48 (LED).
 constexpr int RS485_TX = 17, RS485_RX = 18, RS485_DE = 21;

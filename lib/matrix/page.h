@@ -23,7 +23,8 @@ form button{font:inherit;padding:.5rem 1rem}
 <p id="say" role="status"></p>
 <table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table>
 <details><summary>Settings</summary><form id="form">
-<fieldset><legend>Radios</legend><div id="radios"></div></fieldset>
+<fieldset><legend>Radios</legend><div id="radios"></div>
+<label class="c"><input type="checkbox" id="low"> TX inhibit outputs inverted</label></fieldset>
 <fieldset><legend>Antennas</legend><div id="antennas"></div></fieldset>
 <fieldset><legend>Wiring</legend>
 <label>Radios<input name="port_count" type="number" min="1" max="8"></label>
@@ -77,10 +78,11 @@ async function settings(){
       c.firstChild.dataset.k=k;c.firstChild.dataset.i=i;d.append(c)}});
   now.antennas.forEach((n,i)=>{const l=el('label',{textContent:'Antenna '+(i+1)});
     l.append(el('input',{name:'antenna'+(i+1),value:n,maxLength:24}));$('antennas').append(l)});
+  $('low').checked=s.inhibit_low;
   for(const k of['ssid','mqtt','mqtt_user','mqtt_topic','port_count','antenna_count','modules','first'])$('form').elements[k].value=s[k]}
 $('form').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target,e.submitter));
   for(const k of['receivers','ptt_open'])d[k]=[...document.querySelectorAll('[data-k='+k+']')].reduce((m,c)=>m|c.checked<<c.dataset.i,0);
-  post('/settings',d)};
+  d.inhibit_low=+$('low').checked;post('/settings',d)};
 settings();setInterval(load,1000);
 </script></html>
 )HTML";

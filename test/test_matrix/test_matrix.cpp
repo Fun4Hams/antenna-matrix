@@ -342,12 +342,13 @@ void web_api() {
   has("MQTT broker", post("/settings", "mqtt=192.168.1.10"));
   has("MQTT topic", post("/settings", "mqtt_topic=a/%23"));
   IS(0, saved);
-  has("200", post("/settings", "mqtt=mqtt://x:1883&mqtt_password=auchgeheim&radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
+  has("200", post("/settings", "inhibit_low=1&mqtt=mqtt://x:1883&mqtt_password=auchgeheim&radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
   IS(1, saved);
   has("401", ask("GET /status HTTP/1.1\r\n\r\n"));
   has("\"FT\\\"X+\"", ask("GET /status HTTP/1.1\r\nAuthorization: Basic YWRtaW46YWJj\r\n\r\n"));
   std::string s = ask("GET /settings HTTP/1.1\r\nauthorization: Basic YWRtaW46YWJj\r\n\r\n");
   has("\"receivers\":8", s);
+  has("\"inhibit_low\":1", s);
   has("\"mqtt\":\"mqtt://x:1883\"", s);
   TEST_ASSERT_TRUE(s.find("geheim") == std::string::npos);
 }

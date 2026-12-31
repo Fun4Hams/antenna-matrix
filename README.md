@@ -39,10 +39,11 @@ project and fits into 4 MB of flash.
 ```sh
 pio run -e esp32 -t upload       # ESP32 devkit (WROOM)
 pio run -e esp32s3 -t upload     # ESP32-S3 devkit
+pio run -e waveshare-8di-8do -t upload   # Waveshare ESP32-S3-(POE-)ETH-8DI-8DO
 ```
 
-`esp32-ethernet` and `esp32s3-ethernet` use a W5500 Ethernet module instead of
-Wi-Fi.
+`esp32-ethernet`, `esp32s3-ethernet` and `waveshare-8di-8do-ethernet` use
+Ethernet (W5500) instead of Wi-Fi.
 
 1. Without a known Wi-Fi the controller opens its own: name and password are
    both `antenna-matrix`. Connect to it and open <http://192.168.4.1>.
