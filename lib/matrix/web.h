@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The web page and its small HTTP API: GET /status, POST /set, POST /settings.
+#pragma once
+#include <functional>
+#include <string>
+
+#include "controller.h"
+#include "settings.h"
+
+namespace matrix {
+
+class Web {
+ public:
+  Web(Controller& c, Settings& s, std::function<void(bool restart)> save) : c_(c), s_(s), save_(std::move(save)) {}
+  // What to send back for what arrived so far. Empty: the request is not
+  // complete yet. Close the connection after the answer.
+  std::string answer(const std::string& received, uint32_t now);
+
+ private:
+  std::string status() const;
+  std::string settings() const;
+  std::string change(const std::string& form);
+  Controller& c_;
+  Settings& s_;
+  std::function<void(bool restart)> save_;
+};
+
+}  // namespace matrix

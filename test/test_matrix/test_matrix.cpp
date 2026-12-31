@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include <unity.h>
+
+#include <random>
+#include <string>
+
+#include "../../sim/board.h"
+#include "controller.h"
+#include "genius.h"
+#include "web.h"
+
+using namespace matrix;
+
+static const Layout L(4, 4);
+static Relays path(int p, int a) { return L.path(p, a); }
+static Relays only(int relay) { return Relays().set(relay - 1); }
+
+struct Rig {
+  Board board;
+  ModbusRelays modbus;
+  Controller c;
+  Settings s;
+  uint32_t now = 0xFFFFFF00;  // The clock wraps on the way.
+  bool ptt[MOST_PORTS] = {};
+  Rig(Relays relays = 0, Layout l = L, std::vector<Module> m = {{1, 32}}) : modbus(board, m), c(modbus, l) {
+    board.modules = m;
+    board.relays = relays;
+    run(10);
+  }
+  void run(uint32_t ms) {
+    for (; ms; ms--, now++) {
+      for (int i = 0; i < c.ports(); i++) c.ptt(i + 1, ptt[i], now);
+      c.tick(now);
+    }
+  }
+  Result set(int port, int antenna, uint32_t ms = 200) {
+    Result r = c.request(port, antenna, now);
+    run(ms);
+    return r;
+  }
+};
+#define IS(want, got) TEST_ASSERT_EQUAL_INT(int(want), int(got))
+
+void setUp() {}
+void tearDown() {}
+
+void frames_as_in_the_manual() {
+  struct : Line {
+    std::string sent;
+    void send(const uint8_t* d, size_t n) override { sent.assign((const char*)d, n); }
+    size_t receive(uint8_t*, size_t) override { return 0; }
+  } line;
+  ModbusRelays m(line, {{1, 32}});
+  Relays r;
+  m.read(r);
+  TEST_ASSERT_TRUE(line.sent == std::string("\x01\x01\x00\x00\x00\x20\x3D\xD2", 8));
+  m.write(Relays(0xFFFFFFFF));
+  TEST_ASSERT_TRUE(line.sent == std::string("\x01\x0F\x00\x00\x00\x20\x04\xFF\xFF\xFF\xFF\xC5\x1C", 13));
+  m.write(0);
+  TEST_ASSERT_TRUE(line.sent == std::string("\x01\x0F\x00\x00\x00\x20\x04\x00\x00\x00\x00\xC4\x88", 13));
+}
+
+void relay_numbers_as_in_the_guide() {
+  TEST_ASSERT_TRUE(path(2, 3) == (only(10) | only(23)));
+  Relays all;
+  for (int p = 1; p <= 4; p++)
+    for (int a = 1; a <= 4; a++) all |= path(p, a), IS(a, L.antennaOf(path(p, a), p));
+  IS(32, all.count());
+  IS(-1, L.antennaOf(only(L.antennaRelay(1, 1)), 1));
+  IS(-1, L.antennaOf(path(1, 1) | path(1, 2), 1));
+  IS(-1, L.antennaOf(path(1, 1) | path(2, 1), 1));
+}
+
+void other_wirings() {
+  Layout l(1, 1);
+  std::vector<Module> m;
+  auto check = [&](int ports, int antennas, const char* modules, const char* first) {
+    Wiring w;
+    w.ports = ports, w.antennas = antennas, w.modules = modules, w.first = first;
+    return understand(w, l, m);
+  };
+  auto same = [](const char* want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want, got.c_str()); };
+  same("", check(4, 6, "1:32, 2:16", ""));
+  IS(2, m.size());
+  IS(24 + 3 * 6 + 6, l.radioRelay(4, 6));
+  same("relay 33 is needed, there are 32", check(4, 6, "1:32", ""));
+  same("", check(2, 2, "7:8", "7,5,3,1"));
+  IS(8, l.antennaRelay(2, 1));
+  IS(2, l.radioRelay(2, 2));
+  same("relay 5 is used twice", check(2, 2, "1:8", "4,5,1,7"));
+  same("first relays: 4 numbers are needed, one per switch", check(2, 2, "1:8", "1,3"));
+  same("first relays: numbers, such as 1, 5, 9", check(2, 2, "1:8", "a"));
+  same("modules: address:relays, such as 1:32, 2:16", check(4, 4, "1:32x", ""));
+  same("modules: address:relays, such as 1:32, 2:16", check(4, 4, "0:32", ""));
+  same("modules: address 1 is there twice", check(4, 4, "1:16,1:16", ""));
+  same("1 to 8 radios and 1 to 8 antennas are possible", check(9, 4, "1:64,2:64", ""));
+  same("", check(8, 8, "1:64,2:64", ""));
+}
+
+void switches_and_opens_first() {
+  Rig r;
+  IS(Result::Ok, r.set(1, 1));
+  TEST_ASSERT_TRUE(r.board.relays == (path(1, 1)));
+  IS(Result::Ok, r.set(1, 2, 20));
+  TEST_ASSERT_TRUE(r.board.relays == Relays());
+  IS(0, r.c.antenna(1));
+  TEST_ASSERT_TRUE(r.c.inhibit(1));
+  r.run(200);
+  IS(2, r.c.antenna(1));
+  TEST_ASSERT_FALSE(r.c.inhibit(1));
+}
+
+void one_radio_per_antenna() {
+  Rig r;
+  r.set(1, 1);
+  IS(Result::InUse, r.set(2, 1));
+  // Free as soon as the other one was told to leave, connected once it has.
+  IS(Result::Ok, r.c.request(1, 0, r.now));
+  IS(Result::Ok, r.set(2, 1));
+  TEST_ASSERT_TRUE(r.board.relays == (path(2, 1)));
+  IS(Result::Invalid, r.set(5, 1));
+  IS(Result::Invalid, r.set(1, 5));
+}
+
+void not_under_power() {
+  Rig r;
+  r.set(1, 1);
+  r.set(2, 2);
+  r.ptt[0] = true;
+  r.run(5);
+  IS(Result::Transmitting, r.set(1, 3));
+  IS(Result::Transmitting, r.set(1, 0));
+  IS(Result::Ok, r.set(2, 3));  // Another radio may.
+  TEST_ASSERT_TRUE(r.board.relays == (path(1, 1) | path(2, 3)));
+  r.ptt[0] = false;
+  r.run(50);
+  IS(Result::Transmitting, r.set(1, 4, 100));
+  IS(Result::Ok, r.set(1, 4));
+}
+
+void ptt_in_the_middle() {
+  Rig r;
+  r.set(1, 1);
+  r.set(1, 2, 20);  // Open, not closed yet.
+  r.ptt[0] = true;
+  r.run(500);
+  TEST_ASSERT_TRUE(r.board.relays == Relays());
+  TEST_ASSERT_TRUE(r.c.inhibit(1));
+  r.ptt[0] = false;
+  r.run(300);
+  IS(2, r.c.antenna(1));
+}
+
+void receiver_stays_off_while_any_radio_transmits() {
+  Rig r;
+  r.c.receivers(0b1000);
+  r.set(4, 1);
+  r.ptt[0] = true;
+  r.run(5);
+  IS(Result::Transmitting, r.set(4, 2));
+  IS(Result::Ok, r.set(4, 0));  // Off is always allowed.
+  TEST_ASSERT_TRUE(r.board.relays.none());
+}
+
+void restart_leaves_the_relays_alone() {
+  Rig r(path(1, 3) | path(2, 1));
+  int switched = 0;
+  r.board.changed = [&] { switched++; };
+  r.run(3000);
+  IS(3, r.c.antenna(1));
+  IS(1, r.c.antenna(2));
+  IS(0, switched);
+}
+
+void cleans_up_what_is_no_path() {
+  Rig r(path(1, 3) | path(2, 1) | path(3, 1) | only(L.antennaRelay(4, 2)));
+  TEST_ASSERT_TRUE(r.board.relays == (path(1, 3)));
+}
+
+void board_goes_away_and_comes_back() {
+  Rig r;
+  r.set(1, 1);
+  r.board.dead = true;
+  r.run(5000);
+  TEST_ASSERT_FALSE(r.c.online());
+  IS(1, r.c.antenna(1));  // Not "none": nobody knows.
+  TEST_ASSERT_TRUE(r.c.inhibit(1));
+  IS(Result::Offline, r.set(1, 2));
+  r.board.dead = false;
+  r.board.relays = 0;  // It lost its power.
+  r.run(2000);
+  TEST_ASSERT_TRUE(r.c.online());
+  IS(0, r.c.antenna(1));
+  TEST_ASSERT_TRUE(r.board.relays.none());  // Nothing is switched later by surprise.
+}
+
+void lost_answers() {
+  Rig r;
+  r.board.garble = 2;
+  r.set(1, 1);
+  IS(1, r.c.antenna(1));
+  // The relays do it, but nobody hears of it: better assume it is connected.
+  r.c.request(2, 2, r.now);
+  r.run(5);
+  r.board.deafAnswer = true;
+  r.run(70);
+  IS(2, r.c.antenna(2));
+  TEST_ASSERT_FALSE(r.c.online());
+}
+
+// Random requests, PTT and failures: never two inputs of a switch on, never a
+// change on a port that transmits.
+void never_wrong(const Layout& l, std::vector<Module> m) {
+  Rig r(0, l, m);
+  std::mt19937 rnd(1);
+  Relays before;
+  int wrong = 0, changes = 0;
+  r.board.changed = [&] {
+    const Relays& is = r.board.relays;
+    for (int p = 1; p <= l.ports; p++) {
+      int on = 0;
+      for (int a = 1; a <= l.antennas; a++) on += is[l.radioRelay(p, a) - 1];
+      if (on > 1) wrong++;
+      if (r.ptt[p - 1] && ((is ^ before) & l.allOf(p)).any()) wrong++;
+    }
+    for (int a = 1; a <= l.antennas; a++) {
+      int on = 0;
+      for (int p = 1; p <= l.ports; p++) on += is[l.antennaRelay(p, a) - 1];
+      if (on > 1) wrong++;
+    }
+    changes += is != before;
+    before = is;
+  };
+  for (int i = 0; i < 10000; i++) {
+    if (rnd() % 3 == 0) r.ptt[rnd() % l.ports] ^= 1;
+    if (rnd() % 50 == 0) r.board.garble = rnd() % 8;
+    r.set(rnd() % l.ports + 1, rnd() % (l.antennas + 1), rnd() % 150);
+  }
+  IS(0, wrong);
+  TEST_ASSERT_GREATER_THAN(500, changes);
+}
+void never_wrong_4x4() { never_wrong(L, {{1, 32}}); }
+void never_wrong_4x6() { never_wrong(Layout(4, 6), {{1, 32}, {2, 16}}); }
+
+void speaks_antenna_genius() {
+  Rig r;
+  r.s.antenna[1] = "Yagi 20-10";
+  Genius g(r.c, r.s);
+  auto ask = [&](const std::string& l) { return g.receive(l.data(), l.size(), r.now); };
+  auto same = [](const char* want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want, got.c_str()); };
+  same("R1|0|port 3 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1\n", ask("C1|port get 3\r"));
+  same("R2|0|\n", ask("C2|sub port all\r"));
+  g.changes();
+  same("", ask("C3|port set 3 rxa"));  // In two parts.
+  same("R3|0|\n", ask("nt=2 txant=2\r"));
+  r.run(200);
+  same("S0|port 3 auto=0 source=MANUAL band=0 rxant=2 txant=2 tx=0 inhibit=0\n", g.changes());
+  same("", g.changes());
+  same("R4|40|antenna in use on another port\n", ask("C4|port set 1 rxant=2 txant=2\r"));
+  same("R5|10|no such port or antenna\n", ask("C5|port get 5\r"));
+  same("R6|10|receive and transmit antenna have to be the same\n", ask("C6|port set 1 rxant=1 txant=3\r"));
+  same("R7|10|this switch has no bands, only rxant and txant\n", ask("C7|port set 1 auto=1\r"));
+  same("R8|31|unknown command\n", ask("C8|reboot\r"));
+  same("", ask("nonsense\r"));
+  TEST_ASSERT_TRUE(ask("C9|antenna list\r").find("R9|0|antenna 2 name=Yagi_20-10 tx=FFFF") != std::string::npos);
+  same("R9|0|\n", ask("C9|band list\r"));
+}
+
+void web_api() {
+  Rig r;
+  int saved = 0;
+  Web w(r.c, r.s, [&](bool restart) { saved += restart ? 10 : 1; });
+  auto ask = [&](const std::string& q) { return w.answer(q, r.now); };
+  auto post = [&](const char* path, const std::string& form, const char* more = "") {
+    return ask(std::string("POST ") + path + " HTTP/1.1\r\nHost: sw\r\nContent-Length: " + std::to_string(form.size()) +
+               "\r\n" + more + "\r\n" + form);
+  };
+  auto has = [](const char* what, const std::string& in) {
+    TEST_ASSERT_TRUE_MESSAGE(in.find(what) != std::string::npos, in.c_str());
+  };
+  TEST_ASSERT_TRUE(ask("GET / HTTP/1.1\r\nHos").empty());
+  TEST_ASSERT_TRUE(ask("POST /set HTTP/1.1\r\nContent-Length: 9\r\n\r\nport").empty());
+  has("202", post("/set", "port=2&antenna=3"));
+  r.run(200);
+  has("\"ports\":{\"1\":0,\"2\":3,\"3\":0,\"4\":0},\"ptt\":[false", ask("GET /status HTTP/1.1\r\n\r\n"));
+  has("409", post("/set", "port=1&antenna=3"));
+  has("400", post("/set", "port=1"));
+  has("403", post("/set", "port=1&antenna=1", "Origin: http://evil.example\r\n"));
+  has("202", post("/set", "port=1&antenna=1", "Origin: http://sw\r\n"));
+  has("relay 33 is needed", post("/settings", "antenna_count=6"));
+  IS(0, saved);
+  has("200", post("/settings", "radio1=FT%22X%2B&receivers=8&wifi_password=geheim&password=abc"));
+  IS(1, saved);
+  has("401", ask("GET /status HTTP/1.1\r\n\r\n"));
+  has("\"FT\\\"X+\"", ask("GET /status HTTP/1.1\r\nAuthorization: Basic YWRtaW46YWJj\r\n\r\n"));
+  std::string s = ask("GET /settings HTTP/1.1\r\nauthorization: Basic YWRtaW46YWJj\r\n\r\n");
+  has("\"receivers\":8", s);
+  TEST_ASSERT_TRUE(s.find("geheim") == std::string::npos);
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(frames_as_in_the_manual);
+  RUN_TEST(relay_numbers_as_in_the_guide);
+  RUN_TEST(other_wirings);
+  RUN_TEST(switches_and_opens_first);
+  RUN_TEST(one_radio_per_antenna);
+  RUN_TEST(not_under_power);
+  RUN_TEST(ptt_in_the_middle);
+  RUN_TEST(receiver_stays_off_while_any_radio_transmits);
+  RUN_TEST(restart_leaves_the_relays_alone);
+  RUN_TEST(cleans_up_what_is_no_path);
+  RUN_TEST(board_goes_away_and_comes_back);
+  RUN_TEST(lost_answers);
+  RUN_TEST(never_wrong_4x4);
+  RUN_TEST(never_wrong_4x6);
+  RUN_TEST(speaks_antenna_genius);
+  RUN_TEST(web_api);
+  return UNITY_END();
+}

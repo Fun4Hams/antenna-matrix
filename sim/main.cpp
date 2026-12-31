@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The controller on a computer, with a simulated relay board, to try it with
+// ShackHub: `g++ -std=c++17 -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o sim/matrix-sim`,
+// then `sim/matrix-sim [genius port] [web port] [radios] [antennas] [modules]`.
+// On stdin: `ptt 1 on`, `ptt 1 off`, `board off`, `board on`.
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <memory>
+
+#include "board.h"
+#include "genius.h"
+#include "web.h"
+
+using namespace matrix;
+
+static int serve(int port) {
+  int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+  sockaddr_in a{};
+  a.sin_family = AF_INET;
+  a.sin_port = htons(port);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  if (bind(s, (sockaddr*)&a, sizeof a) || listen(s, 8)) {
+    perror("listen");
+    exit(1);
+  }
+  fcntl(s, F_SETFL, O_NONBLOCK);
+  return s;
+}
+
+int main(int argc, char** argv) {
+  signal(SIGPIPE, SIG_IGN);
+  int genius = serve(argc > 1 ? atoi(argv[1]) : GENIUS_PORT), http = serve(argc > 2 ? atoi(argv[2]) : 8080);
+  auto start = std::chrono::steady_clock::now();
+  auto now = [&] {
+    return uint32_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+  };
+  Settings settings;
+  if (argc > 5) {
+    settings.wiring.ports = atoi(argv[3]);
+    settings.wiring.antennas = atoi(argv[4]);
+    settings.wiring.modules = argv[5];
+  }
+  Layout layout(1, 1);
+  Board board;
+  std::string wrong = understand(settings.wiring, layout, board.modules);
+  if (!wrong.empty()) {
+    puts(wrong.c_str());
+    return 1;
+  }
+  Relays before;
+  board.changed = [&] {
+    if (board.relays == before) return;
+    printf("%6u relays:", now());
+    for (int i = 0; i < MOST_RELAYS; i++)
+      if (board.relays[i]) printf(" %d", i + 1);
+    puts(board.relays.any() ? "" : " none");
+    fflush(stdout);
+    before = board.relays;
+  };
+  ModbusRelays relays(board, board.modules);
+  Controller controller(relays, layout);
+  Web web(controller, settings, [](bool) { puts("settings saved"); });
+  std::map<int, std::unique_ptr<Genius>> radios;
+  std::map<int, std::string> pages;
+  bool ptt[MOST_PORTS] = {}, input = true;
+  auto send = [](int fd, const std::string& s) { return s.empty() || write(fd, s.data(), s.size()) == ssize_t(s.size()); };
+  for (;;) {
+    for (int i = 0; i < controller.ports(); i++) controller.ptt(i + 1, ptt[i], now());
+    controller.tick(now());
+    int fd = accept(genius, nullptr, nullptr);
+    if (fd >= 0) {
+      radios[fd] = std::make_unique<Genius>(controller, settings);
+      send(fd, Genius::hello());
+    }
+    if ((fd = accept(http, nullptr, nullptr)) >= 0) pages[fd];
+    char data[512];
+    for (auto it = radios.begin(); it != radios.end();) {
+      ssize_t n = recv(it->first, data, sizeof data, MSG_DONTWAIT);
+      bool ok = n != 0;
+      if (n > 0) ok = send(it->first, it->second->receive(data, n, now()));
+      ok = ok && send(it->first, it->second->changes());
+      if (!ok) close(it->first);
+      it = ok ? std::next(it) : radios.erase(it);
+    }
+    for (auto it = pages.begin(); it != pages.end();) {
+      ssize_t n = recv(it->first, data, sizeof data, MSG_DONTWAIT);
+      if (n > 0) it->second.append(data, n);
+      std::string a = n > 0 ? web.answer(it->second, now()) : "";
+      send(it->first, a);
+      bool done = n == 0 || !a.empty();
+      if (done) close(it->first);
+      it = done ? pages.erase(it) : std::next(it);
+    }
+    pollfd in{0, POLLIN, 0};
+    if (input && poll(&in, 1, 0) > 0) {
+      char what[8], which[8], state[8] = "";
+      if (!fgets(data, sizeof data, stdin)) input = false;
+      else if (sscanf(data, "%7s %7s %7s", what, which, state) >= 2) {
+        int port = atoi(which);
+        if (!strcmp(what, "ptt") && port >= 1 && port <= MOST_PORTS) ptt[port - 1] = !strcmp(state, "on");
+        if (!strcmp(what, "board")) board.dead = !strcmp(which, "off");
+      }
+    }
+    usleep(1000);
+  }
+}
