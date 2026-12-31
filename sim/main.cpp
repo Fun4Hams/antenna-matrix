@@ -3,7 +3,7 @@
 // ShackHub: `g++ -std=c++17 -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o sim/matrix-sim`,
 // then `sim/matrix-sim [genius port] [web port] [radios] [antennas] [modules]`.
 // With `-DWITH_MQTT -lmosquitto` also over MQTT: MQTT_HOST=localhost, topic
-// `antenna-matrix`.
+// `antenna-matrix`, and with HOME_ASSISTANT=1 also for Home Assistant.
 // On stdin: `ptt 1 on`, `ptt 1 off`, `board off`, `board on`.
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -75,7 +75,11 @@ int main(int argc, char** argv) {
   };
   ModbusRelays relays(board, board.modules);
   Controller controller(relays, layout);
-  Web web(controller, settings, [](bool) { puts("settings saved"); });
+  Mqtt* informs = nullptr;
+  Web web(controller, settings, [&](bool) {
+    puts("settings saved");
+    if (informs) informs->refresh();
+  });
   std::map<int, std::unique_ptr<Genius>> radios;
   // What a computer doesn't have is made up.
   Info info;
@@ -95,7 +99,9 @@ int main(int argc, char** argv) {
     return info.items(relays.traffic());
   };
 #ifdef WITH_MQTT
-  Mqtt mqtt(controller, settings.mqttTopic);
+  settings.homeAssistant = getenv("HOME_ASSISTANT") != nullptr;
+  Mqtt mqtt(controller, settings);
+  informs = &mqtt;
   mqtt.json = [&] { return web.status(); };
   struct Context {
     Mqtt& mqtt;
@@ -137,14 +143,14 @@ int main(int argc, char** argv) {
 #endif
     int fd = accept(genius, nullptr, nullptr);
     if (fd >= 0) {
-      radios[fd] = std::make_unique<Genius>(controller, settings);
+      radios[fd] = std::make_unique<Genius>(controller, settings, "24:0A:C4:00:00:01");
       send(fd, Genius::hello());
     }
     if ((fd = accept(http, nullptr, nullptr)) >= 0) pages[fd];
     char data[512];
     for (auto it = radios.begin(); it != radios.end();) {
       ssize_t n = recv(it->first, data, sizeof data, MSG_DONTWAIT);
-      bool ok = n != 0;
+      bool ok = n != 0 && !it->second->gone(now());
       if (n > 0) ok = send(it->first, it->second->receive(data, n, now()));
       ok = ok && send(it->first, it->second->changes());
       if (!ok) close(it->first);

@@ -18,6 +18,7 @@
 
 #include "controller.h"
 #include "info.h"
+#include "settings.h"
 
 namespace matrix {
 
@@ -28,7 +29,7 @@ struct Message {
 
 class Mqtt {
  public:
-  Mqtt(Controller& c, std::string topic) : c_(c), base_(std::move(topic) + "/") {}
+  Mqtt(Controller& c, const Settings& s) : c_(c), s_(s), base_(s.mqttTopic + "/") {}
   // Makes the JSON. Asked only when something changed.
   std::function<std::string()> json;
   // What to subscribe to, and the topic of the last will (payload "0").
@@ -42,6 +43,8 @@ class Mqtt {
   void receive(const std::string& topic, const std::string& payload, bool retained, uint32_t now);
   // Time for the next `inform`: every 30 seconds, and after a connect.
   bool due(uint32_t now) const { return !informed_ || now - at_ >= 30000; }
+  // At the next chance, because the settings changed.
+  void refresh() { informed_ = false; }
   void inform(const std::vector<Item>& items, uint32_t now);
   // What there is to send since the last call.
   std::vector<Message> changes();
@@ -49,10 +52,11 @@ class Mqtt {
  private:
   void say(const std::string& topic, const std::string& payload);
   Controller& c_;
+  const Settings& s_;
   std::string base_;
   std::map<std::string, std::string> said_;
   std::vector<Message> out_;
-  bool informed_ = false;
+  bool informed_ = false, atHome_ = false;
   uint32_t at_ = 0;
   unsigned moving_ = 0;
 };

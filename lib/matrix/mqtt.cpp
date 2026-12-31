@@ -3,6 +3,8 @@
 
 #include <cctype>
 
+#include "homeassistant.h"
+
 namespace matrix {
 
 void Mqtt::receive(const std::string& topic, const std::string& payload, bool retained, uint32_t now) {
@@ -33,6 +35,10 @@ void Mqtt::inform(const std::vector<Item>& items, uint32_t now) {
   at_ = now;
   for (const Item& i : items)
     if (i.key != "mqtt") say(base_ + "info/" + i.key, i.value);  // That one is `online`.
+  if (!s_.homeAssistant && !atHome_) return;
+  for (const auto& [topic, payload] : homeAssistant(c_, s_, base_.substr(0, base_.size() - 1), items))
+    say(topic, s_.homeAssistant ? payload : "");  // Switched off: takes everything back.
+  atHome_ = s_.homeAssistant;
 }
 
 std::vector<Message> Mqtt::changes() {

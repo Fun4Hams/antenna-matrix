@@ -79,6 +79,7 @@ void save() {
   flash.putString("mqtt_user", settings.mqttUser.c_str());
   flash.putString("mqtt_pass", settings.mqttPassword.c_str());
   flash.putString("mqtt_topic", settings.mqttTopic.c_str());
+  flash.putBool("home_assistant", settings.homeAssistant);
   flash.end();
 }
 
@@ -104,6 +105,7 @@ void load() {
   text("mqtt_user", settings.mqttUser);
   text("mqtt_pass", settings.mqttPassword);
   text("mqtt_topic", settings.mqttTopic);
+  settings.homeAssistant = flash.getBool("home_assistant", false);
   flash.end();
 }
 
@@ -166,7 +168,35 @@ void send(NetworkClient& c, const std::string& s) {
   if (!s.empty() && c.write((const uint8_t*)s.data(), s.size()) != s.size()) c.stop();
 }
 
+std::string macAddress() {
+#ifdef USE_ETHERNET
+  return ETH.macAddress().c_str();
+#else
+  return WiFi.macAddress().c_str();
+#endif
+}
+
+// Programs that know the Antenna Genius find it by this.
+void announceGenius() {
+  static NetworkUDP udp;
+  static uint32_t last = 0;
+  if (millis() - last < 1000 || !controller->known()) return;
+  last = millis();
+#ifdef USE_ETHERNET
+  if (!ETH.hasIP()) return;
+  IPAddress own = ETH.localIP(), all = ETH.broadcastIP();
+#else
+  if (WiFi.status() != WL_CONNECTED) return;
+  IPAddress own = WiFi.localIP(), all = WiFi.broadcastIP();
+#endif
+  std::string text = announcement(*controller, own.toString().c_str(), macAddress(), esp_timer_get_time() / 1000000);
+  if (!udp.beginPacket(all, GENIUS_PORT)) return;
+  udp.write((const uint8_t*)text.data(), text.size());
+  udp.endPacket();
+}
+
 void serveGenius() {
+  announceGenius();
   // Until the relay board has answered, there is nothing true to say.
   if (controller->known() && geniusServer.hasClient()) {
     NetworkClient c = geniusServer.accept();
@@ -174,14 +204,14 @@ void serveGenius() {
       if (g.net.connected()) continue;
       g.net = c;
       g.net.setNoDelay(true);
-      g.session = std::make_unique<Genius>(*controller, settings);
+      g.session = std::make_unique<Genius>(*controller, settings, macAddress());
       send(g.net, Genius::hello());
       break;
     }
   }
   for (GeniusClient& g : geniusClients) {
     if (!g.session) continue;
-    if (!g.net.connected()) {
+    if (!g.net.connected() || g.session->gone(millis())) {
       g.net.stop();
       g.session.reset();
       continue;
@@ -257,7 +287,7 @@ void mqttEvent(void*, esp_event_base_t, int32_t id, void* data) {
 
 void startMqtt() {
   if (settings.mqtt.empty()) return;
-  mqtt = std::make_unique<Mqtt>(*controller, settings.mqttTopic);
+  mqtt = std::make_unique<Mqtt>(*controller, settings);
   mqtt->json = [] { return web->status(); };
   mqttWill = mqtt->will();
   mqttCommands = mqtt->commands();
@@ -269,7 +299,7 @@ void startMqtt() {
   c.session.last_will.msg = "0";
   c.session.last_will.retain = true;
   c.session.keepalive = 15;
-  c.buffer.out_size = 3072;  // For the JSON.
+  c.buffer.out_size = 3500;  // For the JSON and for Home Assistant.
   mqttClient = esp_mqtt_client_init(&c);
   if (!mqttClient) {
     mqttState = "wrong address";
@@ -405,7 +435,6 @@ std::vector<Item> infoItems() {
 #ifdef USE_ETHERNET
   i.network = ETH.hasIP() ? "connected" : ETH.linkUp() ? "no address" : "no cable";
   i.ip = ETH.localIP().toString().c_str();
-  i.mac = ETH.macAddress().c_str();
 #else
   bool up = WiFi.status() == WL_CONNECTED, setup = WiFi.getMode() & WIFI_AP;
   i.network = up ? "connected" : setup ? "setup" : "joining";
@@ -415,8 +444,8 @@ std::vector<Item> infoItems() {
     i.channel = WiFi.channel();
   }
   i.ip = (up || !setup ? WiFi.localIP() : WiFi.softAPIP()).toString().c_str();
-  i.mac = WiFi.macAddress().c_str();
 #endif
+  i.mac = macAddress();
   i.mqtt = mqttState.load();
   for (const GeniusClient& g : geniusClients) i.programs += g.session != nullptr;
   i.uptime = esp_timer_get_time() / 1000000;
@@ -539,7 +568,8 @@ void setup() {
   controller = std::make_unique<Controller>(*relays, layout);
   web = std::make_unique<Web>(*controller, settings, [](bool restart) {
     save();
-    if (restart) restartAt = millis() + 500;
+    if (mqtt) mqtt->refresh();
+    if (restart) restartAt = millis() + 1000;
   });
   web->info = infoItems;
   controller->receivers(settings.receivers);

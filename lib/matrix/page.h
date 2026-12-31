@@ -68,7 +68,8 @@ fieldset p{color:var(--soft);font-size:.9rem;margin:.4rem 0}fieldset p.tx{color:
 <label>User<input name="mqtt_user" maxlength="63" autocomplete="off"></label>
 <label>Password (empty: unchanged)<span class="pw"><input name="mqtt_password" type="password" maxlength="63" autocomplete="new-password"></span></label>
 <label>Topic<input name="mqtt_topic" maxlength="60"></label>
-<p>Used after a restart.</p></fieldset>
+<p>Used after a restart.</p>
+<label class="c"><input type="checkbox" id="ha"> Show up in Home Assistant</label></fieldset>
 <p><button class="go">Save</button> <button class="go" name="restart" value="1">Save and restart</button></p></form></details>
 <script>
 const $=id=>document.getElementById(id),el=(t,p={})=>Object.assign(document.createElement(t),p);
@@ -132,11 +133,11 @@ async function settings(){
     l.append(el('input',{name:'antenna'+(i+1),value:n,maxLength:24}));$('antennas').append(l)});
   $('network').textContent=s.network;$('networks').replaceChildren(...[...new Set(s.networks)].filter(n=>n).map(value=>el('option',{value})));
   if(s.network)$('settings').open=true;
-  $('low').checked=s.inhibit_low;
+  $('low').checked=s.inhibit_low;$('ha').checked=s.home_assistant;
   for(const k of['ssid','mqtt','mqtt_user','mqtt_topic','port_count','antenna_count','modules','first'])$('form').elements[k].value=s[k]}
 $('form').onsubmit=e=>{e.preventDefault();const d=Object.fromEntries(new FormData(e.target,e.submitter));
   for(const k of['receivers','ptt_open'])d[k]=[...document.querySelectorAll('[data-k='+k+']')].reduce((m,c)=>m|c.checked<<c.dataset.i,0);
-  d.inhibit_low=+$('low').checked;post('/settings',d)};
+  d.inhibit_low=+$('low').checked;d.home_assistant=+$('ha').checked;post('/settings',d)};
 settings();setInterval(load,1000);
 </script></html>
 )HTML";

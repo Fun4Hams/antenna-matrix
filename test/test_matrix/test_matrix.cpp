@@ -8,6 +8,7 @@
 #include "console.h"
 #include "controller.h"
 #include "genius.h"
+#include "homeassistant.h"
 #include "join.h"
 #include "mqtt.h"
 #include "web.h"
@@ -248,7 +249,7 @@ void never_wrong_4x6() { never_wrong(Layout(4, 6), {{1, 32}, {2, 16}}); }
 void speaks_antenna_genius() {
   Rig r;
   r.s.antenna[1] = "Yagi 20-10";
-  Genius g(r.c, r.s);
+  Genius g(r.c, r.s, "24:0A:C4:9A:3A:DC");
   auto ask = [&](const std::string& l) { return g.receive(l.data(), l.size(), r.now); };
   auto same = [](const char* want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want, got.c_str()); };
   same("R1|0|port 3 auto=0 source=MANUAL band=0 rxant=0 txant=0 tx=0 inhibit=1\n", ask("C1|port get 3\r"));
@@ -260,18 +261,36 @@ void speaks_antenna_genius() {
   same("S0|port 3 auto=0 source=MANUAL band=0 rxant=2 txant=2 tx=0 inhibit=0\n", g.changes());
   same("", g.changes());
   same("R4|40|antenna in use on another port\n", ask("C4|port set 1 rxant=2 txant=2\r"));
-  same("R5|10|no such port or antenna\n", ask("C5|port get 5\r"));
-  same("R6|10|receive and transmit antenna have to be the same\n", ask("C6|port set 1 rxant=1 txant=3\r"));
-  same("R7|10|this switch has no bands, only rxant and txant\n", ask("C7|port set 1 auto=1\r"));
-  same("R8|31|unknown command\n", ask("C8|reboot\r"));
+  same("R5|20|no such port or antenna\n", ask("C5|port get 5\r"));
+  same("R6|20|receive and transmit antenna have to be the same\n", ask("C6|port set 1 rxant=1 txant=3\r"));
+  same("R7|20|this switch has no bands, only rxant and txant\n", ask("C7|port set 1 auto=1\r"));
+  same("R8|10|unknown command\n", ask("C8|reboot\r"));
   same("", ask("nonsense\r"));
   TEST_ASSERT_TRUE(ask("C9|antenna list\r").find("R9|0|antenna 2 name=Yagi_20-10 tx=FFFF") != std::string::npos);
   same("R9|0|\n", ask("C9|band list\r"));
+
+  // Who is it, and is it still there?
+  same("AG ip=10.0.0.5 port=9007 v=1.0.0 serial=9A-3A-DC name=Antenna_Matrix ports=4 antennas=4 mode=master uptime=77",
+       announcement(r.c, "10.0.0.5", "24:0A:C4:9A:3A:DC", 77));
+  std::string info = ask("C1|info get\r");
+  TEST_ASSERT_TRUE(info.find("R1|0|info v=1.0.0 date=20") == 0 && info.find(" serial=9A-3A-DC name=Antenna_Matrix ports=4 ") != std::string::npos);
+  same("R2|0|\n", ask("C2|sub antenna\r"));
+  same("", g.changes());
+  r.s.antenna[0] = "Loop";
+  same("S0|antenna reload\n", g.changes());
+  same("", g.changes());
+  same("R3|0|\n", ask("C3|sub relay\r"));
+  same("R4|30|unknown subscription\n", ask("C4|sub weather\r"));
+  TEST_ASSERT_FALSE(g.gone(r.now + 60000));
+  ask("C5|keepalive enable\r");
+  TEST_ASSERT_FALSE(g.gone(r.now + 5000));
+  TEST_ASSERT_TRUE(g.gone(r.now + 5001));
 }
 
 void speaks_mqtt() {
   Rig r;
-  Mqtt m(r.c, "shack/ant");
+  r.s.mqttTopic = "shack/ant";
+  Mqtt m(r.c, r.s);
   auto said = [&] {
     std::string all;
     for (const Message& x : m.changes()) all += x.topic.substr(10) + "=" + x.payload + (x.retain ? " " : "! ");
@@ -313,7 +332,8 @@ void before_the_relays_answer() {
   board.dead = true;
   ModbusRelays modbus(board, board.modules);
   Controller c(modbus, L);
-  Mqtt m(c, "x");
+  Settings settings;
+  Mqtt m(c, settings);
   c.tick(0);
   for (const Message& x : m.changes()) TEST_ASSERT_TRUE(x.topic.find("state") == std::string::npos);
 }
@@ -364,7 +384,8 @@ void tells_how_it_is() {
   std::string s = w.answer("GET /status HTTP/1.1\r\n\r\n", r.now);
   TEST_ASSERT_TRUE(s.find("\"wifi_name\":\"A \\\"home\\\"\",\"wifi_signal\":-61") != std::string::npos);
 
-  Mqtt m(r.c, "ant");
+  r.s.mqttTopic = "ant";
+  Mqtt m(r.c, r.s);
   auto count = [&] {
     int n = 0;
     for (const Message& x : m.changes()) n += x.topic.compare(0, 9, "ant/info/") == 0 && x.retain;
@@ -403,6 +424,36 @@ void tells_how_it_is() {
   Web wide(big.c, big.s, [](bool) {});
   wide.info = w.info;
   TEST_ASSERT_LESS_THAN(2500, wide.status().size());
+}
+
+void shows_up_in_home_assistant() {
+  Rig r;
+  r.s.mqttTopic = "shack/ant";
+  r.s.antenna[0] = "20m \"Yagi\" ";
+  std::vector<Item> info = {{"mac", "24:0A:C4:9A:3A:DC", false}, {"ip", "10.0.0.5", false}, {"wifi_name", "x", false}};
+  Mqtt m(r.c, r.s);
+  auto sent = [&](bool empty) {
+    m.refresh();
+    m.inform(info, r.now);
+    int n = 0;
+    for (const Message& x : m.changes()) n += x.topic.compare(0, 14, "homeassistant/") == 0 && x.retain && x.payload.empty() == empty;
+    return n;
+  };
+  IS(0, sent(false));  // Only if it is wanted.
+  r.s.homeAssistant = true;
+  IS(12, sent(false));  // 4 radios with PTT, and 4 about the controller.
+  IS(0, sent(false));
+  r.s.radio[1] = "FTX-1";
+  IS(2, sent(false));
+  r.s.homeAssistant = false;
+  IS(12, sent(true));
+  IS(0, sent(true));
+  auto all = homeAssistant(r.c, r.s, "shack/ant", info);
+  std::string one = all["homeassistant/select/antenna_matrix_240AC49A3ADC/port2/config"];
+  TEST_ASSERT_TRUE(one.find("\"command_topic\":\"shack/ant/2/set\",\"options\":[\"0: none\",\"1: 20m \\\"Yagi\\\"\",") != std::string::npos);
+  Rig big(0, Layout(8, 8), {{1, 64}, {2, 64}});
+  for (auto& n : big.s.antenna) n = std::string(24, '"');
+  for (auto& [topic, payload] : homeAssistant(big.c, big.s, std::string(60, 't'), info)) TEST_ASSERT_LESS_THAN(3000, payload.size() + topic.size());
 }
 
 void serial_commands() {
@@ -494,6 +545,7 @@ int main() {
   RUN_TEST(before_the_relays_answer);
   RUN_TEST(wifi_and_setup_network);
   RUN_TEST(tells_how_it_is);
+  RUN_TEST(shows_up_in_home_assistant);
   RUN_TEST(serial_commands);
   RUN_TEST(web_api);
   return UNITY_END();

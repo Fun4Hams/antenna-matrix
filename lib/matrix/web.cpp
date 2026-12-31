@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "json.h"
 #include "page.h"
 
 namespace matrix {
@@ -14,17 +15,6 @@ static std::string reply(const char* status, const std::string& body, const char
                          const char* more = "") {
   return std::string("HTTP/1.1 ") + status + "\r\nContent-Type: " + type + "; charset=utf-8\r\nContent-Length: " +
          std::to_string(body.size()) + "\r\nCache-Control: no-store\r\nConnection: close\r\n" + more + "\r\n" + body;
-}
-
-static std::string quoted(const std::string& s) {
-  std::string out = "\"";
-  for (unsigned char c : s) {
-    char hex[8];
-    if (c == '"' || c == '\\') (out += '\\') += c;
-    else if (c < 0x20) snprintf(hex, sizeof hex, "\\u%04x", c), out += hex;
-    else out += c;
-  }
-  return out + "\"";
 }
 
 static std::string decoded(const std::string& s) {
@@ -116,6 +106,7 @@ std::string Web::settings() const {
          ",\"modules\":" + quoted(w.modules) + ",\"first\":" + quoted(w.first) +
          ",\"receivers\":" + std::to_string(s_.receivers) + ",\"ptt_open\":" + std::to_string(s_.pttOpen) +
          ",\"inhibit_low\":" + (s_.inhibitLow ? "1" : "0") +
+         ",\"home_assistant\":" + (s_.homeAssistant ? "1" : "0") +
          ",\"ssid\":" + quoted(s_.ssid) + ",\"password_set\":" + (s_.password.empty() ? "false" : "true") + "}";
 }
 
@@ -147,6 +138,7 @@ std::string Web::change(const std::string& form) {
   if (field(form, "mqtt_user", v) && v.size() <= 63) s_.mqttUser = v;
   if (field(form, "mqtt_password", v) && !v.empty() && v.size() <= 63) s_.mqttPassword = v;
   s_.wiring = w;
+  if (field(form, "home_assistant", v)) s_.homeAssistant = v == "1";
   auto name = [&](const std::string& key, std::string& to) {
     if (field(form, key, v) && !v.empty() && v.size() <= 24) to = v;
   };

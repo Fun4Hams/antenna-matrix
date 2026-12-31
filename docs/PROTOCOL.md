@@ -11,8 +11,10 @@ with these commands. Radios are ports 1 to 8, antenna 0 is none.
 | `port get <port>` | where a port is |
 | `port set <port> rxant=<n> txant=<n>` | connects it; one of the two is enough, both have to be the same |
 | `sub port <port\|all>`, `unsub port …` | a status message for every change |
-| `band list` | empty: this switch knows no bands |
-| `ping` | |
+| `sub antenna` | `S0\|antenna reload` after a change of the names |
+| `band list`, `group list`, `output list` | empty: this switch has none |
+| `info get` | version, serial number, how many radios and antennas |
+| `ping`, `keepalive enable\|disable` | with keepalive, who is silent for five seconds is disconnected |
 
 ```
 > C1|port set 2 rxant=3 txant=3
@@ -21,12 +23,20 @@ with these commands. Radios are ports 1 to 8, antenna 0 is none.
 ```
 
 `rxant` and `txant` are where the relays are, `tx` is the PTT input, `inhibit`
-is 1 while the radio must not transmit. Error codes: 10 wrong value, 31 unknown
-command, 40 antenna in use, 41 the radio transmits, 42 the relay module does
-not answer. These codes are our own.
+is 1 while the radio must not transmit. Error codes: 10 unknown command, 20
+wrong value, 30 unknown subscription, as in the original, and of our own: 40
+antenna in use, 41 the radio transmits, 42 the relay module does not answer.
 
-Automatic selection by band and the search for devices in the network are not
-there. Let ShackHub choose the antenna for the band.
+Every second the controller announces itself like the original, by UDP to
+everyone in the network on port 9007, as soon as the relay modules have
+answered once:
+
+```
+AG ip=192.168.1.60 port=9007 v=1.0.0 serial=9A-3A-DC name=Antenna_Matrix ports=4 antennas=4 mode=master uptime=3034
+```
+
+Automatic selection by band is not there. Let ShackHub choose the antenna for
+the band.
 
 ## MQTT
 
@@ -62,6 +72,18 @@ they changed:
 | `free_memory` | bytes |
 | `last_start` | `power on`, `restart`, `crash`, `hang`, `supply voltage too low` or `reset` |
 | `built` | when the firmware was built |
+
+### Home Assistant
+
+Tick **Settings → MQTT → Show up in Home Assistant**. With its
+[MQTT integration](https://www.home-assistant.io/integrations/mqtt/) and the
+same broker, Home Assistant then shows a device "Antenna matrix": the antenna
+of each radio as a selection, the PTT inputs, and whether the relay modules
+answer. The rules stay the same, an antenna in use is refused there too.
+
+This is off by default. Untick it while the broker is connected, and the device
+goes away again. Home Assistant has to use its default prefix,
+`homeassistant`.
 
 ## HTTP
 

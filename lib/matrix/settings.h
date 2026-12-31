@@ -39,6 +39,7 @@ struct Settings {
   std::string mqtt;      // mqtt://host:1883, empty: none.
   std::string mqttUser, mqttPassword;
   std::string mqttTopic = "antenna-matrix";
+  bool homeAssistant = false;  // Tell it over MQTT what there is.
 
   Settings() {
     for (int i = 0; i < MOST_PORTS; i++) radio[i] = "Radio " + std::to_string(i + 1);

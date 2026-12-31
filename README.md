@@ -6,7 +6,7 @@ ESP32 or ESP32-S3 devkit with an RS485 converter. Every radio can go to every an
 
 It speaks the network protocol of the 4O3A Antenna Genius as far as it fits, so
 [ShackHub](https://github.com/Fun4Hams/ShackHub) can control it. It also speaks
-MQTT and has a web page of its own.
+MQTT, also for Home Assistant, and has a web page of its own.
 
 ![The web page: radios against antennas](docs/images/web-page.png)
 
