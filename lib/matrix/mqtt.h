@@ -7,9 +7,11 @@
 //   <port>/inhibit   1 while it must not transmit (retained)
 //   relays           1 while the relay board answers (retained)
 //   online           1, and 0 when the controller is gone (retained, last will)
+//   json             all of it in one message, see Web::status (retained)
 //   info/<name>      how the controller is doing, see info.h (retained)
 //   error            why something was not switched
 #pragma once
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -27,6 +29,8 @@ struct Message {
 class Mqtt {
  public:
   Mqtt(Controller& c, std::string topic) : c_(c), base_(std::move(topic) + "/") {}
+  // Makes the JSON. Asked only when something changed.
+  std::function<std::string()> json;
   // What to subscribe to, and the topic of the last will (payload "0").
   std::string commands() const { return base_ + "+/set"; }
   std::string will() const { return base_ + "online"; }
@@ -50,6 +54,7 @@ class Mqtt {
   std::vector<Message> out_;
   bool informed_ = false;
   uint32_t at_ = 0;
+  unsigned moving_ = 0;
 };
 
 }  // namespace matrix

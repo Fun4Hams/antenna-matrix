@@ -258,6 +258,7 @@ void mqttEvent(void*, esp_event_base_t, int32_t id, void* data) {
 void startMqtt() {
   if (settings.mqtt.empty()) return;
   mqtt = std::make_unique<Mqtt>(*controller, settings.mqttTopic);
+  mqtt->json = [] { return web->status(); };
   mqttWill = mqtt->will();
   mqttCommands = mqtt->commands();
   esp_mqtt_client_config_t c = {};
@@ -268,6 +269,7 @@ void startMqtt() {
   c.session.last_will.msg = "0";
   c.session.last_will.retain = true;
   c.session.keepalive = 15;
+  c.buffer.out_size = 3072;  // For the JSON.
   mqttClient = esp_mqtt_client_init(&c);
   if (!mqttClient) {
     mqttState = "wrong address";

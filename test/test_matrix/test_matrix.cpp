@@ -380,6 +380,29 @@ void tells_how_it_is() {
   IS(1, count());  // Only what changed.
   m.connected();
   TEST_ASSERT_TRUE(m.due(r.now));
+
+  // The JSON comes with every change, and is the same as over HTTP.
+  std::string json;
+  auto jsons = [&] {
+    int n = 0;
+    for (const Message& x : m.changes())
+      if (x.topic == "ant/json" && x.retain) n++, json = x.payload;
+    return n;
+  };
+  m.json = [&] { return w.status(); };
+  IS(1, jsons());
+  IS(0, jsons());
+  r.c.request(2, 3, r.now);
+  for (int t = 0; t < 200; t++) r.run(1), jsons();
+  TEST_ASSERT_EQUAL_STRING(w.status().c_str(), json.c_str());
+  TEST_ASSERT_TRUE(json.find("\"2\":3") != std::string::npos);
+  // The largest one fits into the buffer of the MQTT client.
+  Rig big(0, Layout(8, 8), {{1, 64}, {2, 64}});
+  for (auto& n : big.s.radio) n = std::string(24, '"');
+  for (auto& n : big.s.antenna) n = std::string(24, '"');
+  Web wide(big.c, big.s, [](bool) {});
+  wide.info = w.info;
+  TEST_ASSERT_LESS_THAN(2500, wide.status().size());
 }
 
 void serial_commands() {

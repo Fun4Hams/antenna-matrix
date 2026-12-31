@@ -37,6 +37,7 @@ void Mqtt::inform(const std::vector<Item>& items, uint32_t now) {
 
 std::vector<Message> Mqtt::changes() {
   auto flag = [](bool b) { return b ? "1" : "0"; };
+  unsigned moving = 0;
   say(will(), "1");
   say(base_ + "relays", flag(c_.online()));
   for (int i = 1; i <= c_.ports(); i++) {
@@ -44,7 +45,12 @@ std::vector<Message> Mqtt::changes() {
     if (c_.known()) say(port + "/state", std::to_string(c_.antenna(i)));
     say(port + "/ptt", flag(c_.transmitting(i)));
     say(port + "/inhibit", flag(c_.inhibit(i)));
+    moving |= c_.moving(i) << i;
   }
+  bool news = moving != moving_;
+  moving_ = moving;
+  for (const Message& m : out_) news |= m.retain;
+  if (json && news) say(base_ + "json", json());
   std::vector<Message> out;
   out.swap(out_);
   return out;

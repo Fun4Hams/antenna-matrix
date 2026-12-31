@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
   };
 #ifdef WITH_MQTT
   Mqtt mqtt(controller, settings.mqttTopic);
+  mqtt.json = [&] { return web.status(); };
   struct Context {
     Mqtt& mqtt;
     decltype(now)& clock;

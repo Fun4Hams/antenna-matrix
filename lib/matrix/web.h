@@ -18,6 +18,9 @@ class Web {
   // complete yet. Close the connection after the answer.
   std::string answer(const std::string& received, uint32_t now);
 
+  // Everything as JSON, also for MQTT.
+  std::string status() const;
+
   // What went wrong with the Wi-Fi, and the names of those around.
   std::string network;
   std::vector<std::string> networks;
@@ -25,7 +28,6 @@ class Web {
   std::function<std::vector<Item>()> info;
 
  private:
-  std::string status() const;
   std::string settings() const;
   std::string change(const std::string& form);
   Controller& c_;

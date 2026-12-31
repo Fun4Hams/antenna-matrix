@@ -41,6 +41,7 @@ changed there.
 | `antenna-matrix/<port>/inhibit` | 1 while the radio must not transmit |
 | `antenna-matrix/relays` | 1 while the relay modules answer |
 | `antenna-matrix/online` | 1, or 0 when the controller is gone |
+| `antenna-matrix/json` | all of it in one message, the same as `GET /status` below; after every change, and every 30 seconds |
 | `antenna-matrix/info/<name>` | how the controller is doing, see below |
 | `antenna-matrix/error` | why something was not switched, such as `port 1: antenna in use on another port` |
 
@@ -64,12 +65,19 @@ they changed:
 
 ## HTTP
 
+The web page uses this API, and other programs can use it too:
+
 - `GET /status`: `{"online": true, "ports": {"1": 0, "2": 3, …}, "ptt": […], …}`. In `info` are the values
   listed under MQTT, and `mqtt`: `connected`, `off`, or what is wrong.
 - `POST /set` with `port=2&antenna=3`: 202, 400 wrong value, 409 not possible
   now, 503 the relay module does not answer. The text says why.
 
-With a password, both need it (Basic, user `admin`).
+```sh
+curl http://antenna-matrix.local/status
+curl -d "port=2&antenna=3" http://antenna-matrix.local/set
+```
+
+With a password, both need it: `curl -u admin:<password> …`.
 
 ## ShackHub
 
