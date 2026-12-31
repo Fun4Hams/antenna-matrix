@@ -46,4 +46,10 @@ std::string understand(const Wiring& w, Layout& layout, std::vector<Module>& mod
   return "";
 }
 
+std::string wrongWifi(const std::string& ssid, const std::string& password) {
+  if (ssid.size() > 32) return "Wi-Fi name: 32 characters at most";
+  if (!password.empty() && (password.size() < 8 || password.size() > 64)) return "Wi-Fi password: 8 to 64 characters";
+  return "";
+}
+
 }  // namespace matrix

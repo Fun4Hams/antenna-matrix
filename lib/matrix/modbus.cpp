@@ -20,10 +20,17 @@ bool ModbusRelays::ask(uint8_t* frame, size_t n, uint8_t* answer, size_t expecte
   frame[n] = crc & 0xFF;
   frame[n + 1] = crc >> 8;
   line_.send(frame, n + 2);
-  if (line_.receive(answer, expected) != expected) return false;
-  crc = crc16(answer, expected - 2);
-  return answer[0] == frame[0] && answer[1] == frame[1] && answer[expected - 2] == (crc & 0xFF) &&
+  size_t got = line_.receive(answer, expected);
+  bool ok = got == expected;
+  if (ok) crc = crc16(answer, expected - 2);
+  ok = ok && answer[0] == frame[0] && answer[1] == frame[1] && answer[expected - 2] == (crc & 0xFF) &&
          answer[expected - 1] == crc >> 8;
+  traffic_.asked++;
+  traffic_.error.clear();
+  if (ok) return true;
+  traffic_.failed++;
+  traffic_.error = "module " + std::to_string(frame[0]) + (got ? ": wrong answer" : ": no answer");
+  return false;
 }
 
 // All relays of a module in one command.

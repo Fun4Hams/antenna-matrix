@@ -23,6 +23,9 @@ struct Wiring {
 // Reads a wiring. The text says what is wrong with it, empty: nothing.
 std::string understand(const Wiring& w, Layout& layout, std::vector<Module>& modules);
 
+// What is wrong with a name and a password of a Wi-Fi, empty: nothing.
+std::string wrongWifi(const std::string& ssid, const std::string& password);
+
 struct Settings {
   // Used from the next start on.
   Wiring wiring;

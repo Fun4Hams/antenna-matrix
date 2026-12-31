@@ -76,6 +76,24 @@ int main(int argc, char** argv) {
   ModbusRelays relays(board, board.modules);
   Controller controller(relays, layout);
   Web web(controller, settings, [](bool) { puts("settings saved"); });
+  std::map<int, std::unique_ptr<Genius>> radios;
+  // What a computer doesn't have is made up.
+  Info info;
+  info.network = "connected";
+  info.ssid = "Shack";
+  info.channel = 6;
+  info.ip = "192.168.1.60";
+  info.mac = "24:0A:C4:00:00:01";
+  info.mqtt = "off";
+  info.start = "power on";
+  info.built = __DATE__ " " __TIME__;
+  web.info = [&] {
+    info.signal = -58 - int(now() / 1000 % 5);
+    info.programs = radios.size();
+    info.uptime = now() / 1000;
+    info.memory = 182000;
+    return info.items(relays.traffic());
+  };
 #ifdef WITH_MQTT
   Mqtt mqtt(controller, settings.mqttTopic);
   struct Context {
@@ -102,7 +120,6 @@ int main(int argc, char** argv) {
   const char* port = getenv("MQTT_PORT");
   if (host && mosquitto_connect(mq, host, port ? atoi(port) : 1883, 15)) puts("cannot connect to the MQTT broker");
 #endif
-  std::map<int, std::unique_ptr<Genius>> radios;
   std::map<int, std::string> pages;
   bool ptt[MOST_PORTS] = {}, input = true;
   auto send = [](int fd, const std::string& s) { return s.empty() || write(fd, s.data(), s.size()) == ssize_t(s.size()); };
@@ -111,6 +128,8 @@ int main(int argc, char** argv) {
     controller.tick(now());
 #ifdef WITH_MQTT
     if (host && mosquitto_loop(mq, 0, 1) == MOSQ_ERR_CONN_LOST) mosquitto_reconnect(mq);
+    if (host) info.mqtt = context.up ? "connected" : "broker not reachable";
+    if (context.up && mqtt.due(now())) mqtt.inform(web.info(), now());
     if (context.up)
       for (const Message& m : mqtt.changes())
         mosquitto_publish(mq, nullptr, m.topic.c_str(), m.payload.size(), m.payload.data(), 1, m.retain);

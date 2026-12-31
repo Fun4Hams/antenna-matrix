@@ -7,6 +7,7 @@
 //   <port>/inhibit   1 while it must not transmit (retained)
 //   relays           1 while the relay board answers (retained)
 //   online           1, and 0 when the controller is gone (retained, last will)
+//   info/<name>      how the controller is doing, see info.h (retained)
 //   error            why something was not switched
 #pragma once
 #include <map>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "controller.h"
+#include "info.h"
 
 namespace matrix {
 
@@ -29,8 +31,14 @@ class Mqtt {
   std::string commands() const { return base_ + "+/set"; }
   std::string will() const { return base_ + "online"; }
   // After every connect: everything is said again.
-  void connected() { said_.clear(); }
+  void connected() {
+    said_.clear();
+    informed_ = false;
+  }
   void receive(const std::string& topic, const std::string& payload, bool retained, uint32_t now);
+  // Time for the next `inform`: every 30 seconds, and after a connect.
+  bool due(uint32_t now) const { return !informed_ || now - at_ >= 30000; }
+  void inform(const std::vector<Item>& items, uint32_t now);
   // What there is to send since the last call.
   std::vector<Message> changes();
 
@@ -40,6 +48,8 @@ class Mqtt {
   std::string base_;
   std::map<std::string, std::string> said_;
   std::vector<Message> out_;
+  bool informed_ = false;
+  uint32_t at_ = 0;
 };
 
 }  // namespace matrix

@@ -4,6 +4,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "relays.h"
@@ -28,6 +29,12 @@ struct RelayBoard {
 
 uint16_t crc16(const uint8_t* data, size_t n);
 
+// How the connection to the modules is doing since the start.
+struct Traffic {
+  uint32_t asked = 0, failed = 0;
+  std::string error;  // Of the last request, empty: it was answered.
+};
+
 struct Module {
   int address;   // On the bus, 1 to 247.
   int channels;  // 1 to 64
@@ -41,11 +48,13 @@ class ModbusRelays : public RelayBoard {
   ModbusRelays(Line& line, std::vector<Module> modules) : line_(line), modules_(std::move(modules)) {}
   bool write(const Relays& relays) override;
   bool read(Relays& relays) override;
+  const Traffic& traffic() const { return traffic_; }
 
  private:
   bool ask(uint8_t* frame, size_t n, uint8_t* answer, size_t expected);
   Line& line_;
   std::vector<Module> modules_;
+  Traffic traffic_;
 };
 
 }  // namespace matrix

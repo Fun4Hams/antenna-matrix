@@ -41,13 +41,31 @@ changed there.
 | `antenna-matrix/<port>/inhibit` | 1 while the radio must not transmit |
 | `antenna-matrix/relays` | 1 while the relay modules answer |
 | `antenna-matrix/online` | 1, or 0 when the controller is gone |
+| `antenna-matrix/info/<name>` | how the controller is doing, see below |
 | `antenna-matrix/error` | why something was not switched, such as `port 1: antenna in use on another port` |
 
 All but `set` and `error` are retained. The MQTT connection is not encrypted.
 
+These are below `info`, sent after each connect and then every 30 seconds if
+they changed:
+
+| Name | |
+|---|---|
+| `network` | `connected`, `joining` or `setup`; with Ethernet also `no cable`, `no address` |
+| `wifi_name`, `wifi_signal`, `wifi_channel` | the signal in dBm, such as -63 |
+| `ip`, `mac` | |
+| `modbus_requests`, `modbus_failed` | since the start |
+| `modbus_error` | of the last request, such as `module 1: no answer`; empty if it was answered |
+| `programs` | connected over the Antenna Genius protocol |
+| `uptime` | seconds |
+| `free_memory` | bytes |
+| `last_start` | `power on`, `restart`, `crash`, `hang`, `supply voltage too low` or `reset` |
+| `built` | when the firmware was built |
+
 ## HTTP
 
-- `GET /status`: `{"online": true, "ports": {"1": 0, "2": 3, …}, "ptt": […], …}`
+- `GET /status`: `{"online": true, "ports": {"1": 0, "2": 3, …}, "ptt": […], …}`. In `info` are the values
+  listed under MQTT, and `mqtt`: `connected`, `off`, or what is wrong.
 - `POST /set` with `port=2&antenna=3`: 202, 400 wrong value, 409 not possible
   now, 503 the relay module does not answer. The text says why.
 

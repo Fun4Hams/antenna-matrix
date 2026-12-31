@@ -5,6 +5,7 @@
 #include <string>
 
 #include "../../sim/board.h"
+#include "console.h"
 #include "controller.h"
 #include "genius.h"
 #include "join.h"
@@ -338,6 +339,78 @@ void wifi_and_setup_network() {
   IS(0, count(good, false, false, now, 3600000, Do::OpenSetup));
 }
 
+void tells_how_it_is() {
+  Rig r;
+  Info i;
+  i.network = "connected";
+  i.ssid = "A \"home\"";
+  i.signal = -61;
+  i.mqtt = "connected";
+  r.board.dead = true;
+  r.run(1);
+  r.modbus.write(0);
+  TEST_ASSERT_EQUAL_STRING("module 1: no answer", r.modbus.traffic().error.c_str());
+  r.board.dead = false;
+  r.board.garble = 1;
+  r.modbus.write(0);
+  TEST_ASSERT_EQUAL_STRING("module 1: wrong answer", r.modbus.traffic().error.c_str());
+  IS(2, r.modbus.traffic().failed);
+  r.modbus.write(0);
+  TEST_ASSERT_EQUAL_STRING("", r.modbus.traffic().error.c_str());
+  IS(2, r.modbus.traffic().failed);
+
+  Web w(r.c, r.s, [](bool) {});
+  w.info = [&] { return i.items(r.modbus.traffic()); };
+  std::string s = w.answer("GET /status HTTP/1.1\r\n\r\n", r.now);
+  TEST_ASSERT_TRUE(s.find("\"wifi_name\":\"A \\\"home\\\"\",\"wifi_signal\":-61") != std::string::npos);
+
+  Mqtt m(r.c, "ant");
+  auto count = [&] {
+    int n = 0;
+    for (const Message& x : m.changes()) n += x.topic.compare(0, 9, "ant/info/") == 0 && x.retain;
+    return n;
+  };
+  TEST_ASSERT_TRUE(m.due(r.now));
+  m.inform(w.info(), r.now);
+  IS(int(w.info().size()) - 1, count());  // Without the state of MQTT itself.
+  TEST_ASSERT_FALSE(m.due(r.now + 29999));
+  TEST_ASSERT_TRUE(m.due(r.now + 30000));
+  i.signal = -70;
+  m.inform(w.info(), r.now);
+  IS(1, count());  // Only what changed.
+  m.connected();
+  TEST_ASSERT_TRUE(m.due(r.now));
+}
+
+void serial_commands() {
+  Console c;
+  std::string echo;
+  auto type = [&](const std::string& s) {
+    int lines = 0;
+    echo.clear();
+    for (char x : s) lines += c.feed(x, echo);
+    return lines;
+  };
+  Settings s;
+  IS(1, type("wifi \"My home\" \"pass \\\"word\"\r\n"));
+  TEST_ASSERT_EQUAL_STRING("wifi \"My home\" ***** *******\r\n", echo.c_str());
+  TEST_ASSERT_EQUAL_STRING("", setWifi(words(c.line), s).c_str());
+  TEST_ASSERT_EQUAL_STRING("My home", s.ssid.c_str());
+  TEST_ASSERT_EQUAL_STRING("pass \"word", s.wifiPassword.c_str());
+  // Correcting, and an open network.
+  IS(1, type("wifi \xC3\xA4\x7Fgust\b \n"));
+  TEST_ASSERT_EQUAL_STRING("", setWifi(words(c.line), s).c_str());
+  TEST_ASSERT_EQUAL_STRING("gus", s.ssid.c_str());
+  TEST_ASSERT_EQUAL_STRING("", s.wifiPassword.c_str());
+  for (const char* wrong : {"wifi", "wifi My home password", "wifi home short", "wifi \"\" password"})
+    TEST_ASSERT_FALSE(setWifi(words(wrong), s).empty());
+  TEST_ASSERT_EQUAL_STRING("gus", s.ssid.c_str());
+  IS(2, type("\n\n"));
+  IS(0, words(c.line).size());
+  type(std::string(1000, 'x'));
+  IS(250, c.line.size());
+}
+
 void web_api() {
   Rig r;
   int saved = 0;
@@ -397,6 +470,8 @@ int main() {
   RUN_TEST(speaks_mqtt);
   RUN_TEST(before_the_relays_answer);
   RUN_TEST(wifi_and_setup_network);
+  RUN_TEST(tells_how_it_is);
+  RUN_TEST(serial_commands);
   RUN_TEST(web_api);
   return UNITY_END();
 }

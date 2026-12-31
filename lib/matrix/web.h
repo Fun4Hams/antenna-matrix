@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "controller.h"
+#include "info.h"
 #include "settings.h"
 
 namespace matrix {
@@ -20,6 +21,8 @@ class Web {
   // What went wrong with the Wi-Fi, and the names of those around.
   std::string network;
   std::vector<std::string> networks;
+  // How the controller is doing.
+  std::function<std::vector<Item>()> info;
 
  private:
   std::string status() const;

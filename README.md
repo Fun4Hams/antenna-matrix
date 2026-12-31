@@ -11,8 +11,8 @@ MQTT and has a web page of its own.
 ![The web page: radios against antennas](docs/images/web-page.png)
 
 > **Status:** the software is tested on a computer with a simulated relay
-> module. It has not run on real hardware yet. Nothing here has been tested
-> with RF.
+> module. On an ESP32 devkit the Wi-Fi and the web page have been tried, but no
+> relay module yet. Nothing here has been tested with RF.
 
 - **[Wiring](docs/WIRING.md):** parts, relay numbers, the two protections that
   belong in hardware, and what to measure before you connect a radio.
@@ -59,7 +59,16 @@ To start over, hold the BOOT button for five to fifteen seconds while it runs,
 then let go. That forgets the Wi-Fi and the password.
 
 The serial port (`pio device monitor`, 115200 baud) shows the start, each try
-to join the Wi-Fi with the reason if it fails, and the address.
+to join the Wi-Fi with the reason if it fails, and the address. It also takes
+commands:
+
+| Command | |
+|---|---|
+| `wifi "My home" "my password"` | joins this Wi-Fi after a restart; quotes are only needed for spaces |
+| `scan` | the Wi-Fi networks around, with their signal |
+| `status` | Wi-Fi signal, MQTT, Modbus and where the radios are |
+| `forget` | forgets the Wi-Fi and the password of the page |
+| `restart` | the relays stay as they are |
 
 The password protects the web page only. As with an Antenna Genius, everyone
 in your network can switch antennas on port 9007, and over MQTT everyone your

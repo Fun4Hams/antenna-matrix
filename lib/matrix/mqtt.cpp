@@ -21,10 +21,18 @@ void Mqtt::receive(const std::string& topic, const std::string& payload, bool re
 }
 
 void Mqtt::say(const std::string& topic, const std::string& payload) {
-  std::string& last = said_[topic];
-  if (last == payload) return;
-  last = payload;
+  auto last = said_.find(topic);
+  if (last != said_.end() && last->second == payload) return;
+  // Also an empty one: it clears what the broker kept from before a restart.
+  said_[topic] = payload;
   out_.push_back({topic, payload, true});
+}
+
+void Mqtt::inform(const std::vector<Item>& items, uint32_t now) {
+  informed_ = true;
+  at_ = now;
+  for (const Item& i : items)
+    if (i.key != "mqtt") say(base_ + "info/" + i.key, i.value);  // That one is `online`.
 }
 
 std::vector<Message> Mqtt::changes() {

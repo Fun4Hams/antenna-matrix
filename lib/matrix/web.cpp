@@ -96,7 +96,15 @@ std::string Web::status() const {
   list("moving", c_.ports(), [&](int i) { return flag(c_.moving(i)); });
   list("radios", c_.ports(), [&](int i) { return quoted(s_.radio[i - 1]); });
   list("antennas", c_.antennas(), [&](int i) { return quoted(s_.antenna[i - 1]); });
-  return s + "}";
+  s += ",\"info\":{";
+  if (info) {
+    bool first = true;
+    for (const Item& i : info()) {
+      s += (first ? "" : ",") + quoted(i.key) + ":" + (i.number ? i.value : quoted(i.value));
+      first = false;
+    }
+  }
+  return s + "}}";
 }
 
 std::string Web::settings() const {
@@ -132,9 +140,8 @@ std::string Web::change(const std::string& form) {
   std::string ssid = s_.ssid, wifiPassword = s_.wifiPassword;
   if (field(form, "ssid", v)) ssid = v;
   if (field(form, "wifi_password", v) && !v.empty()) wifiPassword = v;
-  if (ssid.size() > 32) return reply("400 Bad Request", "Wi-Fi name: 32 characters at most");
-  if (!wifiPassword.empty() && (wifiPassword.size() < 8 || wifiPassword.size() > 64))
-    return reply("400 Bad Request", "Wi-Fi password: 8 to 64 characters");
+  wrong = wrongWifi(ssid, wifiPassword);
+  if (!wrong.empty()) return reply("400 Bad Request", wrong);
   s_.mqtt = broker;
   s_.mqttTopic = topic;
   if (field(form, "mqtt_user", v) && v.size() <= 63) s_.mqttUser = v;
