@@ -1,0 +1,16 @@
+name: Build
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - run: pip install platformio==6.2.0
+      - run: pio test -e native
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -Ilib/matrix sim/main.cpp lib/matrix/*.cpp -o /tmp/matrix-sim
+      - run: pio run -e esp32 -e esp32s3 -e esp32-ethernet -e esp32s3-ethernet -e waveshare-8di-8do -e waveshare-8di-8do-ethernet
